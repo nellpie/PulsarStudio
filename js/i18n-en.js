@@ -655,5 +655,9 @@ window.PS_I18N_EN = {
 "\u0001 · sessiz": "{} · silent",
 "Animasyon:": "Animation:",
 "Boyut:": "Size:",
-"Harita:": "Map:"
+"Harita:": "Map:",
+"Yakın plan": "Close-up",
+"Ayrıntılı arazi (internet)": "Detailed terrain (internet)",
+"Yakınlaşınca dağlar gerçek yükseklik verisiyle (AWS Terrain Tiles) keskinleşir. İnternet yoksa harita eskisi gibi görünür.": "When you zoom in, mountains are sharpened with real elevation data (AWS Terrain Tiles). Without internet the map looks as before.",
+"Arazi ayrıntısı indiriliyor… \u0001/\u0001": "Downloading terrain detail… {}/{}"
 };

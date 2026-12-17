@@ -390,6 +390,154 @@ function viewBounds(pr, w, h, m = 0) {
   const n = pr.invert([tx, -m]), s = pr.invert([tx, h + m]);
   return [lonC - (tx + m) * dpp, s ? s[1] : -90, lonC + (w - tx + m) * dpp, n ? n[1] : 90];
 }
+// ---------- relief detail from real elevation data ----------
+// The embedded relief images have about 30 pixels per degree, so close up they get blurry and blocky. When the browser is
+// online, real elevation tiles for the area on screen (AWS Terrain Tiles: SRTM, GMTED, ETOPO1; 256 px Web Mercator tiles,
+// CORS-enabled, free) are turned into a crisp hillshade and laid over the relief with "overlay". Far out (where the embedded
+// images are sharp enough) nothing changes and nothing is downloaded; offline or with the option off nothing changes either.
+const DEM = new Map();          // 'z/x/y' -> { st: 'load' | 'ok' | 'err', c: hillshade canvas, used: last use }
+const DEM_Q = [];               // waiting downloads
+let demActive = 0, demErrs = 0, demOffUntil = 0, demBumpT = null, demLock = false, demMiss = 0;   // demMiss: tiles an export wanted but did not have
+const DEM_MAXZ = 11, DEM_CAP = 900, DEM_PAR = 8, DEM_MAG0 = 1.3, DEM_MAG1 = 2.4;
+const demOn = () => P && P.theme.reliefDetail !== false;
+const demURL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const demAlpha = ppd => clamp((ppd / 30 - DEM_MAG0) / (DEM_MAG1 - DEM_MAG0));   // 30 = pixels per degree of the embedded images
+const demZ = ppd => clamp(Math.floor(Math.log2(ppd * 360 / 256)), 1, DEM_MAXZ);  // tile pixel ≈ screen pixel (never finer)
+const lon2x = (lon, n) => (lon + 180) / 360 * n;
+const lat2y = (lat, n) => { const r = clamp(lat, -85.05, 85.05) * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+const y2lat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+// elevation tile (terrarium PNG) -> hillshade picture: 50 % grey where flat, lighter / darker on slopes lit from the north-west.
+// The outermost pixels need the neighbouring tile's elevations; until that tile is here they use one-sided slopes, and when
+// it arrives demSeam() redraws just those edge pixels, so no line shows where two tiles meet.
+const DEM_L = [-.5, .5, Math.SQRT1_2];   // light from the north-west, 45° high
+const demEx = z => clamp(1 + (11 - z) * .12, 1, 1.8);   // a little more relief when seen from further away
+const demMpp = (z, py) => { const n = 2 ** z; return 40075016.686 * Math.cos(y2lat(py + .5, n * 256) * Math.PI / 180) / (n * 256); };
+// grey value for one pixel from its own height c and its 4 neighbours (null = unknown: one-sided slope)
+function demPix(c, w, e, n, s, mpp, ex) {
+  const gx = (e != null && w != null) ? (e - w) / (2 * mpp) : e != null ? (e - c) / mpp : w != null ? (c - w) / mpp : 0;
+  const gy = (n != null && s != null) ? (n - s) / (2 * mpp) : n != null ? (n - c) / mpp : s != null ? (c - s) / mpp : 0;
+  const ax = gx * ex, ay = gy * ex, sh = (-ax * DEM_L[0] - ay * DEM_L[1] + DEM_L[2]) / Math.hypot(ax, ay, 1);
+  return clamp(.5 + (sh - DEM_L[2]) * 1.15) * 255;
+}
+function demShade(bmp, z, ty, t) {
+  const S = 256, c = document.createElement('canvas'); c.width = S; c.height = S;
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+  const id = x.getImageData(0, 0, S, S), d = id.data, e = new Float32Array(S * S), ex = demEx(z);
+  for (let i = 0, j = 0; i < e.length; i++, j += 4) { const v = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768; e[i] = v > 0 ? v : 0; }   // sea and lakes: flat
+  for (let r = 0; r < S; r++) {
+    const mpp = demMpp(z, ty * S + r);
+    for (let q = 0; q < S; q++) {
+      const i = r * S + q, v = demPix(e[i], q > 0 ? e[i - 1] : null, q < S - 1 ? e[i + 1] : null, r > 0 ? e[i - S] : null, r < S - 1 ? e[i + S] : null, mpp, ex), o = i * 4;
+      d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
+    }
+  }
+  x.putImageData(id, 0, 0);
+  // keep the two outer rows / columns of heights (8 KB) for fixing the edges later
+  const row = r => e.slice(r * S, r * S + S), col = q => { const a = new Float32Array(S); for (let r = 0; r < S; r++) a[r] = e[r * S + q]; return a; };
+  t.edge = { n0: row(0), n1: row(1), s0: row(S - 1), s1: row(S - 2), w0: col(0), w1: col(1), e0: col(S - 1), e1: col(S - 2) };
+  t.c = c; t.ctx = x;
+}
+// redraw the edge pixels of tile (z,x,y) that touch loaded neighbours
+function demSeam(z, x, y) {
+  const n = 2 ** z, S = 256, t = DEM.get(z + '/' + x + '/' + y); if (!t || t.st !== 'ok' || !t.edge) return;
+  const nb = (dx, dy) => { const yy = y + dy; if (yy < 0 || yy >= n) return null; const o = DEM.get(z + '/' + (((x + dx) % n + n) % n) + '/' + yy); return o && o.st === 'ok' && o.edge ? o.edge : null; };
+  const E = t.edge, W = nb(-1, 0), Ea = nb(1, 0), N = nb(0, -1), So = nb(0, 1), ex = demEx(z), py0 = y * S;
+  const strip = (len, f) => { const im = new ImageData(len === 'v' ? 1 : S, len === 'v' ? S : 1), dd = im.data; for (let i = 0; i < S; i++) { const v = f(i); dd[i * 4] = dd[i * 4 + 1] = dd[i * 4 + 2] = v; dd[i * 4 + 3] = 255; } return im; };
+  if (W) t.ctx.putImageData(strip('v', r => demPix(E.w0[r], W.e0[r], E.w1[r], r > 0 ? E.w0[r - 1] : N ? N.s0[0] : null, r < S - 1 ? E.w0[r + 1] : So ? So.n0[0] : null, demMpp(z, py0 + r), ex)), 0, 0);
+  if (Ea) t.ctx.putImageData(strip('v', r => demPix(E.e0[r], E.e1[r], Ea.w0[r], r > 0 ? E.e0[r - 1] : N ? N.s0[S - 1] : null, r < S - 1 ? E.e0[r + 1] : So ? So.n0[S - 1] : null, demMpp(z, py0 + r), ex)), S - 1, 0);
+  const mN = demMpp(z, py0), mS = demMpp(z, py0 + S - 1);
+  if (N) t.ctx.putImageData(strip('h', q => demPix(E.n0[q], q > 0 ? E.n0[q - 1] : W ? W.n0[S - 1] : null, q < S - 1 ? E.n0[q + 1] : Ea ? Ea.n0[0] : null, N.s0[q], E.n1[q], mN, ex)), 0, 0);
+  if (So) t.ctx.putImageData(strip('h', q => demPix(E.s0[q], q > 0 ? E.s0[q - 1] : W ? W.s0[S - 1] : null, q < S - 1 ? E.s0[q + 1] : Ea ? Ea.s0[0] : null, E.s1[q], So.n0[q], mS, ex)), 0, S - 1);
+}
+// new tiles arrived: cut the relief again (but never in the middle of an export: wait until it is done)
+function demBump() { if (demBumpT) return; demBumpT = setTimeout(() => { demBumpT = null; if (demLock) { demBump(); return; } reliefVer++; dirty = true; }, 250); }
+function demPump() {
+  while (demActive < DEM_PAR && DEM_Q.length) {
+    const k = DEM_Q.shift(), t = DEM.get(k); if (!t || t.st !== 'load') continue;
+    if (Date.now() < demOffUntil) { t.st = 'err'; t.at = Date.now(); continue; }   // offline: give up on it for now
+    demActive++; const [z, x, y] = k.split('/').map(Number);
+    t.p = fetch(demURL(z, x, y), { mode: 'cors' }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => createImageBitmap(b))
+      .then(bmp => { demShade(bmp, z, y, t); bmp.close?.(); t.st = 'ok'; demErrs = 0; const n = 2 ** z; demSeam(z, x, y); for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) if (y + dy >= 0 && y + dy < n) demSeam(z, ((x + dx) % n + n) % n, y + dy); demBump(); })
+      .catch(() => { t.st = 'err'; t.at = Date.now(); if (++demErrs >= 4) { demOffUntil = Date.now() + 60000; demErrs = 0; } })
+      .finally(() => { demActive--; demPump(); });
+  }
+}
+function demGet(z, x, y, ask) {
+  const k = z + '/' + x + '/' + y; let t = DEM.get(k);
+  if (t && t.st === 'err' && ask && Date.now() - t.at > 60000) { DEM.delete(k); t = null; }   // try a failed tile again later
+  if (!t) {
+    if (!ask || Date.now() < demOffUntil || navigator.onLine === false) return null;
+    t = { st: 'load' }; DEM.set(k, t); DEM_Q.push(k); demPump();
+    if (DEM.size > DEM_CAP) { const old = [...DEM.entries()].filter(([, v]) => v.st === 'ok').sort((a, b) => (a[1].used || 0) - (b[1].used || 0)); for (let i = 0; i < old.length && DEM.size > DEM_CAP; i++) DEM.delete(old[i][0]); }
+  }
+  if (t.st !== 'ok') return null; t.used = performance.now(); return t.c;
+}
+// which tiles a cut of the relief needs: [z, x0, x1, y0, y1] (x may run past the date line; wrap with mod)
+function demRange(pr, w, h) {
+  const ppd = pr.scale() * Math.PI / 180; if (demAlpha(ppd) <= 0) return null;
+  const z = demZ(ppd), n = 2 ** z, vb = viewBounds(pr, w, h), latN = Math.min(85.05, vb[3]), latS = Math.max(-85.05, vb[1]); if (latN <= latS) return null;
+  return [z, Math.floor(lon2x(vb[0], n)), Math.floor(lon2x(vb[2], n) - 1e-9), Math.max(0, Math.floor(lat2y(latN, n))), Math.min(n - 1, Math.floor(lat2y(latS, n) - 1e-9))];
+}
+// lays the hillshade over a freshly cut relief picture (same canvas and transform as reliefBitmap)
+function demDetail(ctx, pr, w, h, k) {
+  if (!demOn()) return;
+  const R = demRange(pr, w, h); if (!R) return;
+  const [z, x0, x1, y0, y1] = R, n = 2 ** z, a = demAlpha(pr.scale() * Math.PI / 180); if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) return;
+  const lonC = -pr.rotate()[0], ppd = pr.scale() * Math.PI / 180, tx = pr.translate()[0];
+  // tile edges land on whole device pixels, so neighbouring tiles meet exactly and can be blended one by one
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.globalCompositeOperation = 'overlay'; ctx.imageSmoothingQuality = 'high';
+  for (let ty = y0; ty <= y1; ty++) for (let tx0 = x0; tx0 <= x1; tx0++) {
+    const xx = ((tx0 % n) + n) % n;
+    const lonW = tx0 / n * 360 - 180, lonE = (tx0 + 1) / n * 360 - 180, latN = y2lat(ty, n), latS = y2lat(ty + 1, n);
+    const X0 = Math.round((tx + (lonW - lonC) * ppd) * k), X1 = Math.round((tx + (lonE - lonC) * ppd) * k);
+    const Y0 = Math.round(pr([lonC, latN])[1] * k), Y1 = Math.round(pr([lonC, latS])[1] * k);
+    if (X1 <= 0 || Y1 <= 0 || X0 >= ctx.canvas.width || Y0 >= ctx.canvas.height) continue;
+    let im = demGet(z, xx, ty, !demLock), sx = 0, sy = 0, sw = 256; if (!im && demLock) demMiss++;
+    // not here (yet): use a coarser tile that is, so the detail does not have holes while loading
+    for (let up = 1; !im && up <= 3 && z - up >= 1; up++) { const f = 2 ** up, p = demGet(z - up, Math.floor(xx / f), Math.floor(ty / f), false); if (p) { im = p; sw = 256 / f; sx = (xx % f) * sw; sy = (ty % f) * sw; } }
+    if (im) ctx.drawImage(im, sx, sy, sw, sw, X0, Y0, X1 - X0, Y1 - Y0);
+  }
+  ctx.restore();
+}
+// before an export: download exactly the tiles the export will use, so the video does not change while it is being made.
+// It replays what reliefFast does frame by frame (when it cuts a new relief picture, for which area and scale), so nothing
+// is fetched that the video never shows. k = export pixels per project pixel.
+async function demPrefetch(times, onp, k = 1) {
+  if (!demOn() || navigator.onLine === false) return;
+  const th = theme(), w = W(), h = H(), need = new Set(); let R = null;
+  const add = (pr, ww, hh) => { const Rg = demRange(pr, ww, hh); if (!Rg) return; const [z, xa, xb, ya, yb] = Rg, n = 2 ** z; if ((xb - xa + 1) * (yb - ya + 1) > 400) return; for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) need.add(z + '/' + (((x % n) + n) % n) + '/' + y); };
+  for (const t of times) {
+    if (reliefState(th, t).a <= 0) { continue; }
+    const v = camAt(t), T = tiltOf(v, w, h); let fw = w, fh = h, pr = makeProj(v, w, h), kk = k;
+    if (T) {   // the tilted ground is drawn on a larger flat picture (same numbers as render)
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [sx, sy] of [[0, 0], [w, 0], [0, h], [w, h]]) { const m = tInv(T, sx, sy); if (!m) continue; x0 = Math.min(x0, m[0]); y0 = Math.min(y0, m[1]); x1 = Math.max(x1, m[0]); y1 = Math.max(y1, m[1]); }
+      x0 = Math.floor(x0 - 24); y0 = Math.floor(y0 - 24); x1 = Math.ceil(x1 + 24); y1 = Math.ceil(y1 + 24); fw = x1 - x0; fh = y1 - y0;
+      kk = Math.min(k, Math.sqrt(2.2e7 / (fw * fh))); pr = makeProj(v, w, h).translate([w / 2 - x0, h / 2 - y0]);
+    }
+    // --- the same decisions as reliefFast ---
+    const sc = pr.scale(), ppd = sc * Math.PI / 180, lonC = -pr.rotate()[0], [tx, ty] = pr.translate(), cen = pr.invert([tx, ty]);
+    if (!cen) { add(pr, fw, fh); continue; }
+    const mC = mercY(cen[1]);
+    const place = R => { const f = sc / R.s0; return { f, dx: tx + wrapLon(R.lonR - lonC) * ppd - R.txR * f, dy: ty + sc * (mC - R.mR) - R.tyR * f }; };
+    let q = R && R.k === kk && place(R);
+    const ok = q && q.f > .8 && q.f < 1.25 && q.dx <= 0 && q.dy <= 0 && q.dx + R.wr * q.f >= fw && q.dy + R.hr * q.f >= fh;
+    if (ok) continue;
+    let m = .45; while (m > .08 && (fw * (1 + 2 * m)) * (fh * (1 + 2 * m)) * kk * kk > 2.6e7) m -= .05;
+    if (m <= .08) { add(pr, fw, fh); R = null; continue; }
+    const wr = fw * (1 + 2 * m), hr = fh * (1 + 2 * m), txR = tx + m * fw, tyR = ty + m * fh;
+    const prR = d3.geoMercator().rotate([-lonC, 0]).center([0, cen[1]]).scale(sc).translate([txR, tyR]);
+    R = { k: kk, s0: sc, lonR: lonC, mR: mC, txR, tyR, wr, hr }; add(prR, wr, hr);
+    if (need.size > 900) break;
+  }
+  const keys = [...need].filter(k => DEM.get(k)?.st !== 'ok'); if (!keys.length) return 0;
+  let done = 0; const total = keys.length, t0 = performance.now();
+  const ps = keys.map(k => { const [z, x, y] = k.split('/').map(Number); demGet(z, x, y, true); const t = DEM.get(k); return t ? new Promise(r => { const chk = () => (t.st !== 'load' ? r() : setTimeout(chk, 50)); chk(); }).then(() => { done++; onp && onp(done, total); }) : Promise.resolve(); });
+  // never wait forever: after 60 s the export goes on with what has arrived
+  await Promise.race([Promise.all(ps), new Promise(r => setTimeout(r, 60000))]);
+  if (!demLock) { if (demBumpT) { clearTimeout(demBumpT); demBumpT = null; } reliefVer++; }
+  return performance.now() - t0;
+}
 // draws relief tiles for the current view into canvas c (device pixels ow x oh, scale k)
 function reliefBitmap(c, pr, w, h, kind, k) {
   const vb = viewBounds(pr, w, h), lonC = -pr.rotate()[0], ppd = pr.scale() * Math.PI / 180;
@@ -413,6 +561,7 @@ function reliefBitmap(c, pr, w, h, kind, k) {
       }
     }
   }
+  demDetail(ctx, pr, w, h, k);
   return c;
 }
 const put = (ctx, c) => { const k = ctx.getTransform().a || 1; ctx.drawImage(c, 0, 0, c.width / k, c.height / k); };
@@ -1695,7 +1844,7 @@ const fxSound = k => FXBUF.get(k) || null;
 function loadFxSounds() {
   if (fxDecoding) return fxDecoding;
   fxDecoding = (async () => {
-    let ctx; try { ctx = new OfflineAudioContext(1, 1, 44100); } catch (e) { return; }
+    let ctx; try { ctx = new OfflineAudioContext(1, 1, 48000); } catch (e) { return; }   // 48 kHz = the export rate, so no resampling later
     for (const k of ['exp_near', 'exp_far', 'fire_loop', 'mg', 'rifle']) {
       const d = window.__FX?.['snd_' + k]; if (!d) continue;
       try { const bin = atob(d.slice(d.indexOf(',') + 1)), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); FXBUF.set(k, await ctx.decodeAudioData(u8.buffer)); } catch (e) { }
@@ -2892,6 +3041,8 @@ function buildProject() {
   ${F('Karışım', `<select data-p="reliefBlend">${Object.entries({ 'soft-light': 'Yumuşak ışık', multiply: 'Koyulaştır', overlay: 'Bindirme', screen: 'Aydınlat', luminosity: 'Parlaklık', 'source-over': 'Normal' }).map(([a, b]) => `<option value="${a}"${a === (th.reliefBlend || 'soft-light') ? ' selected' : ''}>${b}</option>`).join('')}</select>`)}
   ${F('Konum', `<select data-p="reliefTop"><option value="1"${th.reliefTop ? ' selected' : ''}>Ülke renklerinin üstünde</option><option value=""${th.reliefTop ? '' : ' selected'}>Ülke renklerinin altında</option></select>`)}` : ''}
   <p class="hint">Dağlar ve ovalar görünür. Zamanla açılıp kapanması için Efekt › “Fiziki harita (zamanla)” ekleyebilirsin.</p>
+  ${F('Yakın plan', `<label class="row" style="flex-wrap:nowrap"><input type="checkbox" data-p="reliefDetail" ${th.reliefDetail !== false ? 'checked' : ''}> Ayrıntılı arazi (internet)</label>`)}
+  <p class="hint">Yakınlaşınca dağlar gerçek yükseklik verisiyle (AWS Terrain Tiles) keskinleşir. İnternet yoksa harita eskisi gibi görünür.</p>
   <h3 style="margin-top:16px">Bulutlar</h3>
   ${F('Bulutlar', `<input type="checkbox" data-p="cl.on" ${P.clouds.on ? 'checked' : ''}>`)}
   ${P.clouds.on ? `${F('Ne zaman', `<select data-p="cl.mode"><option value="3d"${P.clouds.mode === '3d' ? ' selected' : ''}>Kamera eğilince (3D)</option><option value="always"${P.clouds.mode === 'always' ? ' selected' : ''}>Her zaman</option></select>`)}
@@ -2925,12 +3076,13 @@ $('#projPane').addEventListener('input', e => {
   else if (k === 'preset') { P.theme = { ...keepRelief(), preset: v }; buildProject(); }
   else if (k === 'relief') { P.theme.relief = v; if (v === 'color') Object.assign(P.theme, { reliefBlend: 'source-over', reliefTop: false, reliefOpacity: .9 }); if (v === 'shade') Object.assign(P.theme, { reliefBlend: 'soft-light', reliefTop: true, reliefOpacity: .8 }); buildProject(); }
   else if (k === 'reliefTop') { P.theme.reliefTop = !!v; }
+  else if (k === 'reliefDetail') { P.theme.reliefDetail = !!v; reliefVer++; }
   else if (k === 'fadeDefIn' || k === 'fadeDefOut') { P.fade[k === 'fadeDefIn' ? 'in' : 'out'] = clamp(+v || 0, 0, 10); commitSoon(); return; }
   else if (k === 'vfIn' || k === 'vfOut') { P.vfade[k === 'vfIn' ? 'in' : 'out'] = clamp(+v || 0, 0, 30); dirty = true; commitSoon(); if (playing) startAudio(); return; }
   else { P.theme[k] = v; }
   patCache.clear(); dirty = true; commitSoon();
 });
-const keepRelief = () => { const o = {}; for (const k of ['relief', 'reliefOpacity', 'reliefBlend', 'reliefTop']) if (k in P.theme) o[k] = P.theme[k]; return o; };
+const keepRelief = () => { const o = {}; for (const k of ['relief', 'reliefOpacity', 'reliefBlend', 'reliefTop', 'reliefDetail']) if (k in P.theme) o[k] = P.theme[k]; return o; };
 $('#projPane').addEventListener('change', e => {
   if (e.target.dataset.p !== 'duration') return;
   const v = Math.round(+e.target.value);
@@ -3034,6 +3186,7 @@ $('#bExport').onclick = () => {
   $('#exBar').style.width = '0'; $('#exDl').hidden = true; $('#exPrev').innerHTML = ''; $('#exGo').disabled = false; $('#exStop').hidden = true; $('#mExport').hidden = false;
   $('#exMsg').textContent = 'Video kare kare, çoğu zaman gerçek süresinden hızlı oluşturulur. Bu sırada sekmeyi açık tut; başka sekmeye geçebilirsin.';
   $('#exDiskRow').hidden = !canDisk(); exEst();
+  { const ts = []; for (let i = 0, N = Math.max(1, Math.round(P.duration * 30)); i < N; i++) ts.push(i / 30); demPrefetch(ts).catch(() => { }); }   // terrain detail: start fetching while you pick the settings
   if (nA && 'VideoEncoder' in window) pickAudioCodec().then(ac => { if (!ac) $('#exInfo').textContent += ' · ⚠ Bu tarayıcı sesi kodlayamıyor: video sessiz çıkar (Chrome ya da Edge kullan).'; });
 };
 $('#exClose').onclick = () => { exAbort?.abort(); $('#mExport').hidden = true; };
@@ -3082,15 +3235,17 @@ $('#exGo').onclick = async () => {
   const onp = (p, label) => { document.title = `%${Math.round(p * 100)} · Dışa aktarılıyor – PulsarStudio`; $('#exBar').style.width = (p * 100).toFixed(1) + '%'; const el = (performance.now() - t0) / 1000, left = p > .01 ? el / p - el : null; msg(`${label}… %${Math.round(p * 100)}${left != null ? ` · kalan ~${dur_(left)}` : ''}`); };
   try {
     exHold(true); msg('Hazırlanıyor…'); await ready();
+    { const ts = []; for (let i = 0, N = Math.max(1, Math.round(P.duration * fps)); i < N; i++) ts.push(i / fps);
+      await demPrefetch(ts, (d, n) => msg(`Arazi ayrıntısı indiriliyor… ${d}/${n}`), w / W()); demLock = true; }
     exBlob = 'VideoEncoder' in window ? await encodeMP4(w, h, fps, q * 1e6 * (w * h) / (1920 * 1080), exAbort.signal, p => onp(p, fh ? 'Diske yazılıyor' : 'Oluşturuluyor'), fh) : await recordWebM(w, h, fps, exAbort.signal, p => onp(p, 'Kaydediliyor (gerçek zamanlı)'));
-    if (!exBlob) { exHold(false); document.title = TITLE0; msg('Durduruldu.'); $('#exGo').disabled = false; $('#exStop').hidden = true; return; }
+    if (!exBlob) { demLock = false; exHold(false); document.title = TITLE0; msg('Durduruldu.'); $('#exGo').disabled = false; $('#exStop').hidden = true; return; }
     const secs = (performance.now() - t0) / 1000;
     msg(`Hazır: ${(exBlob.size / 1048576).toFixed(1)} MB, ${dur_(secs)} içinde oluşturuldu (videonun ${(P.duration / secs).toFixed(1)} katı hızla).${exWarn}`);
     $('#exPrev').innerHTML = `<video controls src="${URL.createObjectURL(exBlob)}"></video>`;
     if (fh) msg($('#exMsg').textContent + ` Video seçtiğin yere kaydedildi: ${fh.name}`);
     else if (downloads) $('#exDl').hidden = false; else msg($('#exMsg').textContent + ' Bu görünümde indirme kapalı; videoyu oynatıcıdan kaydetmeyi dene ya da sayfayı claude.ai’de aç.');
   } catch (err) { msg('Video oluşturulamadı: ' + (err?.message || err)); }
-  exHold(false); $('#exGo').disabled = false; $('#exStop').hidden = true;
+  demLock = false; exHold(false); $('#exGo').disabled = false; $('#exStop').hidden = true;
   // finished while you were in another tab: say so in the title until you come back
   if (document.hidden) { document.title = '✓ Video hazır – PulsarStudio'; document.addEventListener('visibilitychange', () => { document.title = TITLE0; }, { once: true }); } else document.title = TITLE0;
 };
@@ -3100,28 +3255,67 @@ $('#exDl').onclick = async () => {
   catch (err) { $('#exMsg').textContent = err?.code === 'declined' ? 'İndirme iptal edildi.' : err?.code === 'host_unavailable' ? 'Bu uygulama dosya kaydedemiyor; sayfayı bir tarayıcıda aç.' : 'İndirilemedi: ' + (err?.message || err?.code || err); }
 };
 $('#exPng').onclick = async () => {
-  await ready(); vidSeekMode = true; await seekVideos(T); const c = document.createElement('canvas'); c.width = W(); c.height = H(); render(c.getContext('2d'), W(), H(), T, { view: view() }); vidSeekMode = false;
+  await ready(); await demPrefetch([T]); vidSeekMode = true; await seekVideos(T); const c = document.createElement('canvas'); c.width = W(); c.height = H(); render(c.getContext('2d'), W(), H(), T, { view: view() }); vidSeekMode = false;
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   if (downloads) { try { await downloads.save({ filename: `${safeName(P.name)} ${fmt(T).replace(':', '-')}.png`, data: blob }); } catch (err) { } }
   else $('#exPrev').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="Kare" style="width:100%;margin-top:10px;border-radius:8px">`;
 };
-// mixes all audio clips into one stereo planar buffer for [t0, t0 + n/sr)
+// mixes all audio clips into one stereo planar buffer for [t0, t0 + n/sr) (raw: may go above 1, see makeLimiter)
+// Each source sample position is computed exactly and read with linear interpolation, so nothing is skipped or
+// doubled by floating-point rounding (that used to crackle) and sounds at another sample rate are resampled smoothly.
 function mixAudio(t0, n, sr) {
-  const out = new Float32Array(n * 2), t1 = t0 + n / sr;
+  const out = new Float32Array(n * 2), t1 = t0 + n / sr, EDGE = .004;
   for (const s of soundSegs()) {
     if (s.to <= t0 || s.from >= t1) continue;
     const buf = s.buf, c0 = buf.getChannelData(0), c1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : c0, bsr = buf.sampleRate, L = buf.length;
     const a = Math.max(s.from, t0), b = Math.min(s.to, t1), tab = gtab(s, a, b, 100), tn = tab.length - 1, span = (b - a) || 1;
-    const i0 = Math.max(0, Math.ceil((a - t0) * sr)), i1 = Math.min(n, Math.floor((b - t0) * sr));
+    const i0 = Math.max(0, Math.ceil((a - t0) * sr - 1e-7)), i1 = Math.min(n, Math.ceil((b - t0) * sr - 1e-7));
+    // a few milliseconds of fade where a sound is cut in the middle, so the cut does not click
+    const fin = s.loop || (s.from - s.t0) > 1e-3, fout = s.loop || s.to < s.t0 + L / bsr - 1e-3;
+    const p0 = (t0 - s.t0) * bsr, step = bsr / sr, same = bsr === sr;
     for (let i = i0; i < i1; i++) {
-      const t = t0 + i / sr; let k = Math.floor((t - s.t0) * bsr); if (s.loop) k = ((k % L) + L) % L; else if (k < 0 || k >= L) continue;
-      const u = clamp((t - a) / span) * tn, j = Math.min(tn - 1, Math.floor(u)), g = tab[j] + (tab[j + 1] - tab[j]) * (u - j);
-      out[i] += c0[k] * g; out[n + i] += c1[k] * g;
+      // same rate (the usual case): copy samples 1:1, no interpolation, so nothing is softened; otherwise interpolate
+      let pos = p0 + i * step; if (same || Math.abs(pos - Math.round(pos)) < 1e-6) pos = Math.round(pos);
+      let k = Math.floor(pos); const f = pos - k;
+      let k2 = k + 1;
+      if (s.loop) { k = ((k % L) + L) % L; k2 = (k + 1) % L; } else { if (k < 0 || k >= L) continue; if (k2 >= L) k2 = k; }
+      const t = t0 + i / sr;
+      const u = clamp((t - a) / span) * tn, j = Math.min(tn - 1, Math.floor(u));
+      let g = tab[j] + (tab[j + 1] - tab[j]) * (u - j);
+      if (fin && t - s.from < EDGE) g *= clamp((t - s.from) / EDGE);
+      if (fout && s.to - t < EDGE) g *= clamp((s.to - t) / EDGE);
+      out[i] += (c0[k] + (c0[k2] - c0[k]) * f) * g; out[n + i] += (c1[k] + (c1[k2] - c1[k]) * f) * g;
     }
   }
   if (P.vfade.in > 0 || P.vfade.out > 0) for (let i = 0; i < n; i++) { const g = vfadeAt(t0 + i / sr); out[i] *= g; out[n + i] *= g; }
-  for (let i = 0; i < out.length; i++) out[i] = out[i] > 1 ? 1 : out[i] < -1 ? -1 : out[i];
   return out;
+}
+// Look-ahead peak limiter for the export: when sounds pile up (explosions + gunfire + music) it turns the whole mix
+// down smoothly just before a peak instead of hard-clipping it, which sounded like crackling. Quiet parts are untouched.
+// Call it chunk after chunk in time order; it keeps its state between calls.
+function makeLimiter(sr, thr = .93, look = .003, release = .15) {
+  const LA = Math.max(1, Math.round(look * sr)), rel = 1 - Math.exp(-1 / (release * sr));
+  let gPrev = 1;
+  return (t0, n) => {
+    const m = mixAudio(t0 - 2 * LA / sr, n + 4 * LA, sr), M = n + 4 * LA;   // 2·LA of context on each side
+    const req = new Float32Array(M);
+    for (let i = 0; i < M; i++) { const pk = Math.max(Math.abs(m[i]), Math.abs(m[M + i])); req[i] = pk > thr ? thr / pk : 1; }
+    // smin[i] = min(req[i .. i+LA]); then a moving average over LA: never above what any sample needs
+    const smin = new Float32Array(M);
+    for (let i = 0; i < M; i++) { let v = 1; for (let j = i, e = Math.min(M, i + LA + 1); j < e; j++) if (req[j] < v) v = req[j]; smin[i] = v; }
+    const out = new Float32Array(n * 2);
+    let acc = 0; for (let j = 2 * LA - LA; j <= 2 * LA; j++) acc += smin[j];
+    for (let i = 0; i < n; i++) {
+      const c = 2 * LA + i;   // index of this output sample inside the context buffer
+      if (i > 0) acc += smin[c] - smin[c - LA - 1];
+      const g0 = acc / (LA + 1);
+      const g = g0 < gPrev ? g0 : Math.min(g0, gPrev + (1 - gPrev) * rel);
+      gPrev = g;
+      let l = m[c] * g, r = m[M + c] * g;
+      out[i] = l > 1 ? 1 : l < -1 ? -1 : l; out[n + i] = r > 1 ? 1 : r < -1 ? -1 : r;
+    }
+    return out;
+  };
 }
 async function pickAudioCodec() {
   if (!('AudioEncoder' in window)) return null;
@@ -3153,8 +3347,8 @@ async function encodeMP4(w, h, fps, bitrate, signal, onp, fh = null) {
   enc.configure(cfg);
   const aenc = ac ? new AudioEncoder({ output: (ch, meta) => muxer.addAudioChunk(ch, meta), error: e => { err = e; } }) : null;
   if (aenc) aenc.configure(ac.cfg);
-  const SR = 48000, ACH = SR / 2; let aPos = 0; const totalA = Math.round(P.duration * SR);
-  const pushAudio = upTo => { if (!aenc) return; while (aPos < Math.min(totalA, upTo)) { const n = Math.min(ACH, totalA - aPos); const ad = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(aPos / SR * 1e6), data: mixAudio(aPos / SR, n, SR) }); aenc.encode(ad); ad.close(); aPos += n; } };
+  const SR = 48000, ACH = SR / 2; let aPos = 0; const totalA = Math.round(P.duration * SR); const lim = makeLimiter(SR);
+  const pushAudio = upTo => { if (!aenc) return; while (aPos < Math.min(totalA, upTo)) { const n = Math.min(ACH, totalA - aPos); const ad = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(aPos / SR * 1e6), data: lim(aPos / SR, n) }); aenc.encode(ad); ad.close(); aPos += n; } };
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { alpha: false });
   const N = Math.max(1, Math.round(P.duration * fps)), s = w / W();
   LCX.key = null; LCX.fkey = null;
