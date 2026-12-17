@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulsarStudio</title>
+<meta name="claude:search" content="Tarayıcıda çalışan bir harita animasyon editörü. Ülkeleri boyayıp ok, cephe hattı, şehir adı, altyazı, tarih ve lejant ekleyerek zaman çizelgesi üzerinde kamera hareketli harita videoları kurgulanır ve MP4 olarak dışa aktarılır. Koyu, eski savaş haritası görünümlü bir stüdyo arayüzü; AnimateMyMap benzeri bir harita video aracı.">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+<symbol id="i-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.5l-1.5 6A2 2 0 0 1 18.5 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H18a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+<symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M20 15v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4"/></symbol>
+<symbol id="i-ai" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15v4M17 17h4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19"/><path d="M12 2.5a14.5 14.5 0 0 1 0 19 14.5 14.5 0 0 1 0-19z"/></symbol>
+<symbol id="i-start" viewBox="0 0 24 24"><path class="f" d="M19 5.5v13a1 1 0 0 1-1.6.8L9 13a1.2 1.2 0 0 1 0-2l8.4-6.3a1 1 0 0 1 1.6.8z"/><path d="M5.5 5v14"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path class="f" d="M7 4.6v14.8a1 1 0 0 0 1.5.9l12-7.4a1 1 0 0 0 0-1.7l-12-7.4A1 1 0 0 0 7 4.6z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect class="f" x="6" y="4.5" width="4" height="15" rx="1.2"/><rect class="f" x="14" y="4.5" width="4" height="15" rx="1.2"/></symbol>
+<symbol id="i-loop" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-kadd" viewBox="0 0 24 24"><path d="M12 2.8 21.2 12 12 21.2 2.8 12z"/><path d="M12 8.5v7M8.5 12h7"/></symbol>
+<symbol id="i-kupd" viewBox="0 0 24 24"><path class="f" d="M12 2.8 21.2 12 12 21.2 2.8 12z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/></symbol>
+<symbol id="i-split" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
+<symbol id="i-dup" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol>
+<symbol id="i-tplus" viewBox="0 0 24 24"><circle cx="10" cy="13" r="7.5"/><path d="M10 9v4l2.5 2"/><path d="M19.5 2.5v6M16.5 5.5h6"/></symbol>
+<symbol id="i-tminus" viewBox="0 0 24 24"><circle cx="10" cy="13" r="7.5"/><path d="M10 9v4l2.5 2"/><path d="M16.5 5.5h6"/></symbol>
+<symbol id="i-magnet" viewBox="0 0 24 24"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4M12 15l4 4"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14"/><path d="M7 12h10"/><path d="m10 9-3 3 3 3M14 9l3 3-3 3"/></symbol>
+<symbol id="i-border" viewBox="0 0 24 24"><path d="M3 7l5-3 6 3 7-3v13l-7 3-6-3-5 3z"/><path d="M8 4v13M14 7v13" stroke-dasharray="2 2.5"/></symbol>
+</svg>
+<div id="app">
+<header>
+  <div class="brand" data-noi18n><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a8eff"/><stop offset="1" stop-color="#5eead4"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="9" fill="#181c24" stroke="#2f3542"/><circle cx="16" cy="16" r="10" fill="none" stroke="url(#lg1)" stroke-width="1.2" opacity=".45"/><circle cx="16" cy="16" r="6.2" fill="none" stroke="url(#lg1)" stroke-width="1.6" opacity=".8"/><path d="M16 4.5 17.4 14.6 16 16 14.6 14.6Z M16 27.5 14.6 17.4 16 16 17.4 17.4Z" fill="url(#lg1)"/><circle cx="16" cy="16" r="2.4" fill="#fff"/></svg><span class="bn">Pulsar<span>Studio</span></span></div>
+  <input id="pname" type="text" aria-label="Proje adı">
+  <div class="hb">
+    <button id="bUndo" class="icb ghost" title="Geri al (Ctrl+Z)" aria-label="Geri al"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+    <button id="bRedo" class="icb ghost" title="Yinele (Ctrl+Shift+Z)" aria-label="Yinele"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button><span class="sep"></span>
+    <select id="selEx" aria-label="Şablonlar"><option value="">Yeni / örnek…</option><option value="demo">Örnek: Kafkas Cephesi</option><option value="blank">Boş proje (günümüz)</option><option value="blank1914">Boş proje (1914 haritası)</option><option value="blank1910">Boş proje (1910 haritası)</option><option value="backup">↺ Önceki projeyi geri yükle</option></select>
+    <button id="bOpen" class="icb" title="Projeyi aç (.json)" aria-label="Aç"><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg></button><input id="fOpen" type="file" accept=".json,application/json" hidden>
+    <button id="bSave" class="icb" title="Projeyi kaydet (.json)" aria-label="Kaydet"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg></button>
+    <button id="bAI" class="icb" hidden title="AI ile kur" aria-label="AI ile kur"><svg class="ic" aria-hidden="true"><use href="#i-ai"/></svg></button>
+    <span class="sep"></span><button id="bLang" class="ghost" title="Language" aria-label="Language"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><b>EN</b></button>
+    <button id="bExport" class="pri icb" title="Video dışa aktar" aria-label="Video dışa aktar"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg></button>
+  </div>
+</header>
+<main>
+<aside class="side" id="left">
+  <section class="pane">
+    <h3>Ekle</h3>
+    <div class="tools" id="tools"></div>
+    <button id="bBorder" style="width:100%;margin-top:8px;display:flex;align-items:center;gap:8px;justify-content:center"><svg class="ic" aria-hidden="true"><use href="#i-border"/></svg>Ülke sınırlarını düzenle</button>
+    <p class="hint" id="hint">Bir araç seç. Haritayı sürükleyerek gezin, tekerlekle yakınlaş.</p>
+  </section>
+  <section class="pane" id="projPane"></section>
+</aside>
+<section id="center">
+  <div id="stage">
+    <div id="cvw"><canvas id="cv"></canvas></div>
+    <div id="modebar" hidden><span id="mbText"></span><button id="mbDone" class="pri">Bitir</button><button id="mbCancel">İptal</button></div>
+    <div id="tip">Harita yükleniyor…</div>
+    <button id="camWarn" hidden>Kamera değişti: bu görünümü kaydet</button>
+    <div id="mapZoom"><button id="bZi" title="Haritaya yakınlaş" aria-label="Haritaya yakınlaş">+</button><button id="bZo" title="Haritadan uzaklaş" aria-label="Haritadan uzaklaş">−</button><button id="bTilt" class="t3d" aria-label="3D eğim">3D</button><button id="bNorth" title="Kuzeyi yukarı al, eğimi sıfırla" aria-label="Kuzeyi yukarı al"><svg viewBox="0 0 24 24" width="20" height="20"><g id="compassN" style="transform-origin:12px 12px"><path d="M12 3 15 12H9Z" fill="#e0452b"/><path d="M12 21 9 12h6Z" fill="#efe6d4"/></g></svg></button></div>
+  </div>
+  <div id="keybar">
+    <button id="bStart" class="icb ghost" title="Başa dön (Home)" aria-label="Başa dön"><svg class="ic" aria-hidden="true"><use href="#i-start"/></svg></button>
+    <button id="bPlay" class="pri icb lg" title="Oynat / durdur (boşluk)" aria-label="Oynat / durdur"><svg class="ic i-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="ic i-pause" aria-hidden="true"><use href="#i-pause"/></svg></button>
+    <span id="time">00:00.0</span>
+    <label class="tgl" title="Döngü"><input type="checkbox" id="cLoop" checked aria-label="Döngü"><svg class="ic" aria-hidden="true"><use href="#i-loop"/></svg></label>
+    <span class="sep"></span>
+    <div class="kgroup" id="kgCam" title="Kamera hareketleri: haritayı istediğin yere getir, oynatma çizgisinin olduğu ana kare ekle. Kareler arasında kamera kayar.">
+      <span class="kl"><i class="kdot cam"></i>Kamera</span>
+      <button id="kcPrev" class="nav" title="Önceki kamera karesine git" aria-label="Önceki kamera karesi"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button id="kcAdd" title="Bu görünümü oynatma çizgisinin olduğu ana kaydet (K)" aria-label="Kamera karesi ekle"><svg class="ic i-add" aria-hidden="true"><use href="#i-kadd"/></svg><svg class="ic i-upd" aria-hidden="true"><use href="#i-kupd"/></svg></button>
+      <button id="kcDel" title="Bu andaki (ya da seçili) kamera karesini sil" aria-label="Bu andaki (ya da seçili) kamera karesini sil"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+      <button id="kcNext" class="nav" title="Sonraki kamera karesine git" aria-label="Sonraki kamera karesi"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+    <div class="kgroup off" id="kgShape" title="Şekil animasyonu: bir alan ya da çizgi seç, oynatma çizgisini bir ana götür, kare ekle ve noktaları haritada sürükle.">
+      <span class="kl"><i class="kdot sh"></i><span id="kgShLbl">Şekil</span> <em id="kgShName">seçili değil</em></span>
+      <button id="ksPrev" class="nav" title="Önceki şekil karesine git" aria-label="Önceki şekil karesi"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button id="ksAdd" title="Seçili alan/çizgi için bu ana şekil karesi ekle (J)" aria-label="Şekil karesi ekle"><svg class="ic" aria-hidden="true"><use href="#i-kadd"/></svg></button>
+      <button id="ksDel" title="Bu andaki şekil karesini sil" aria-label="Bu andaki şekil karesini sil"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+      <button id="ksNext" class="nav" title="Sonraki şekil karesine git" aria-label="Sonraki şekil karesi"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+  </div>
+  <div id="transport">
+    <div id="grip" title="Zaman çizelgesini büyüt / küçült"></div>
+    <button id="bSplit" class="icb" title="Seçili öğeyi oynatma çizgisinden böl (S)" aria-label="Böl"><svg class="ic" aria-hidden="true"><use href="#i-split"/></svg></button>
+    <button id="bDup" class="icb" title="Çoğalt (Ctrl+D)" aria-label="Çoğalt"><svg class="ic" aria-hidden="true"><use href="#i-dup"/></svg></button>
+    <button id="bDel" class="icb" title="Sil (Delete)" aria-label="Sil"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+    <span class="sep"></span>
+    <select id="gapN" title="Eklenecek / silinecek süre" aria-label="Süre"><option value="1">1 sn</option><option value="2">2 sn</option><option value="5" selected>5 sn</option><option value="10">10 sn</option><option value="30">30 sn</option></select>
+    <button id="bIns" class="icb" title="Oynatma çizgisine bu kadar boşluk ekle, sonrasını ileri kaydır" aria-label="Zaman ekle"><svg class="ic" aria-hidden="true"><use href="#i-tplus"/></svg></button>
+    <button id="bRem" class="icb" title="Oynatma çizgisinden sonraki bu kadar süreyi sil, sonrasını geri çek" aria-label="Zaman sil"><svg class="ic" aria-hidden="true"><use href="#i-tminus"/></svg></button>
+    <span style="flex:1"></span>
+    <button id="bMag" class="icb on" title="Yapışma: kenarlar oynatma çizgisine ve diğer öğelere yapışır (M)" aria-label="Yapışma"><svg class="ic" aria-hidden="true"><use href="#i-magnet"/></svg></button>
+    <button id="bFit" class="icb" title="Tüm videoyu sığdır" aria-label="Sığdır"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button>
+    <input type="range" id="tlz" min="0" max="1000" value="596" title="Zaman çizelgesi ölçeği (Ctrl + fare tekerleği de olur)" aria-label="Zaman çizelgesi ölçeği">
+  </div>
+  <div id="tl"><div id="tli"></div></div>
+  <div id="tlTip" hidden></div>
+</section>
+<aside class="side" id="right"><section class="pane" id="props"></section></aside>
+</main>
+</div>
+<div class="modal" id="mExport" hidden><div class="box">
+  <h2>Video dışa aktar</h2>
+  <div class="f"><span>Çözünürlük</span><select id="exRes"></select></div>
+  <div class="f"><span>Kare hızı</span><select id="exFps"><option value="25">25 fps</option><option value="30" selected>30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option></select></div>
+  <label class="f" id="exDiskRow" hidden><span>Kayıt</span><span style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="exDisk" checked> Doğrudan diske yaz (uzun videolar için)</span></label>
+  <div class="f"><span>Kalite</span><select id="exQ"><option value="5">Standart (küçük dosya)</option><option value="9" selected>Yüksek</option><option value="16">Çok yüksek</option></select></div>
+  <p class="hint" id="exInfo"></p>
+  <p class="hint" id="exEst" style="margin-top:-4px"></p>
+  <p class="hint" style="margin-top:-4px">Dışa aktarırken başka sekmeye ya da pencereye geçebilirsin; video arka planda oluşmaya devam eder, ilerlemeyi sekme başlığında görürsün.</p>
+  <div class="prog"><b id="exBar"></b></div>
+  <p class="hint" id="exMsg">Video kare kare, gerçek süresinden hızlı oluşturulur. Bu sırada sekmeyi açık tut.</p>
+  <div class="row" style="margin-top:10px"><button id="exGo" class="pri">MP4 oluştur</button><button id="exStop" hidden>Durdur</button><button id="exDl" hidden class="pri">İndir</button><button id="exPng">Bu kareyi PNG indir</button><span style="flex:1"></span><button id="exClose">Kapat</button></div>
+  <div id="exPrev"></div>
+</div></div>
+<div class="modal" id="mAI" hidden><div class="box">
+  <h2>AI ile animasyon kur</h2>
+  <p class="hint" style="margin-top:0">Ne anlatmak istediğini yaz. Claude ülkeleri, okları, tarihleri, altyazıları ve kamera hareketlerini senin için yerleştirir; sonra her şeyi elle düzenleyebilirsin.</p>
+  <textarea id="aiText" rows="5" placeholder="Örn: 1919-1922 Kurtuluş Savaşı. Yunan ordusunun İzmir'e çıkışı, Sakarya ve Büyük Taarruz okları, her aşamada tarih ve altyazı, 40 saniye."></textarea>
+  <div class="row" style="margin:10px 0"><label class="row"><input type="radio" name="aiMode" value="new" checked> Yeni proje</label><label class="row"><input type="radio" name="aiMode" value="add"> Mevcut projeye ekle</label></div>
+  <p class="hint" id="aiMsg"></p>
+  <div class="row" style="margin-top:10px"><button id="aiGo" class="pri">Oluştur</button><span style="flex:1"></span><button id="aiClose">Kapat</button></div>
+</div></div>
+<div class="modal" id="mSave" hidden><div class="box">
+  <h2>Projeyi kaydet</h2>
+  <p class="hint" id="svMsg" style="margin-top:0"></p>
+  <textarea id="svText" rows="8" readonly></textarea>
+  <div class="row" style="margin-top:10px"><button id="svCopy" class="pri">Kopyala</button><span style="flex:1"></span><button id="svClose">Kapat</button></div>
+</div></div>
+<div class="modal" id="mAsk" hidden><div class="box" role="alertdialog" aria-labelledby="askT">
+  <h2 id="askT">Proje değişecek</h2>
+  <p id="askMsg" style="margin:0 0 6px"></p>
+  <p class="hint" style="margin-top:0">Açık proje yedek olarak saklanır; menüden “Önceki projeyi geri yükle” ile geri dönebilirsin.</p>
+  <div class="row" style="margin-top:14px"><button id="askNo">Vazgeç</button><span style="flex:1"></span><button id="askYes" class="pri">Devam et</button></div>
+</div></div>
+<div id="loader"><span id="ldText">PulsarStudio açılıyor…</span></div>
+
+<script src="js/i18n-en.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/lib/d3.v7.min.js"></script>
+<script src="js/lib/topojson-client.min.js"></script>
+<script src="js/lib/mp4-muxer.js"></script>
+<script src="data/relief-1.js"></script>
+<script src="data/relief-2.js"></script>
+<script src="data/relief-3.js"></script>
+<script src="data/hires.js"></script>
+<script src="data/map-data.js"></script>
+<script src="data/clouds.js"></script>
+<script src="data/fx-1.js"></script>
+<script src="data/fx-2.js"></script>
+<script src="data/fx-3.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
