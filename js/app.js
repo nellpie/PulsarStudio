@@ -272,16 +272,18 @@ function shapeAt(it, t) {
 const shapeKfAt = (it, t) => it.shapes?.find(k => Math.abs(k.t - t) < .03);
 // CapCut-style keyframes for placeable items: { t, lon/lat or x/y, ox/oy (portrait), s = scale, op = opacity }
 const KEYED = new Set(['portrait', 'army', 'ship', 'label', 'marker', 'text', 'legend', 'image', 'fx']);
-// Efekt › Fiziki harita (zamanla) can be keyframed too, but only its opacity
+// effects (snow, rain, darken, flash, old film, physical map) can be keyframed too: opacity, and density where it has one
 const isReliefFx = it => !!it && it.type === 'effect' && it.kind === 'relief';
-const isKeyed = it => !!it && (KEYED.has(it.type) || isReliefFx(it));
+const isEffect = it => !!it && it.type === 'effect';
+const fxHasAm = it => isEffect(it) && it.kind !== 'relief';   // 'am' = density multiplier (100 % = the Yoğunluk slider)
+const isKeyed = it => !!it && (KEYED.has(it.type) || isEffect(it));
 const isMover = isKeyed;
 const isMapAnch = it => !!it && (['portrait', 'army', 'ship', 'label', 'marker', 'fx'].includes(it.type) || (it.type === 'image' && it.anchor === 'map'));
 const kfOf = it => (it && (isAudio(it) ? it.vk : isKeyed(it) ? it.keys : it.shapes)) || [];
 const kfAtT = (it, t) => kfOf(it).find(k => Math.abs(k.t - t) < .03);
-const KP = ['lon', 'lat', 'x', 'y', 'ox', 'oy', 's', 'op', 'vol', 'tlon', 'tlat', 'aim', 'rng'], POSK = KP;
+const KP = ['lon', 'lat', 'x', 'y', 'ox', 'oy', 's', 'op', 'vol', 'am', 'tlon', 'tlat', 'aim', 'rng'], POSK = KP;
 const nz = (v, d) => isFinite(+v) && v !== '' && v != null ? +v : d;
-const kdef = (it, k) => k === 's' || k === 'op' || k === 'vol' ? nz(it[k], 1) : k === 'oy' ? nz(it[k], -250) : nz(it[k], 0);
+const kdef = (it, k) => k === 's' || k === 'op' || k === 'vol' || k === 'am' ? nz(it[k], 1) : k === 'oy' ? nz(it[k], -250) : nz(it[k], 0);
 function animAt(it, t) {
   const K = it.keys; if (!K || !K.length) return it;
   const accel = it.moveEase === 'accel' && K.length > 1;
@@ -312,7 +314,7 @@ function animAt(it, t) {
   return o;
 }
 const posAt = animAt;
-function keyProps(it) { if (isReliefFx(it)) return ['op']; const lk = it.type === 'fx' && it.kind === 'gunfire' && gunArmy(it), L = lk ? [] : isMapAnch(it) ? ['lon', 'lat'] : ['x', 'y']; if (it.type === 'portrait') L.push('ox', 'oy'); if (it.type === 'fx' && it.kind === 'gunfire') L.push(...(lk ? ['aim', 'rng'] : ['tlon', 'tlat'])); L.push('s', 'op'); if (it.type === 'fx') L.push('vol'); return L; }
+function keyProps(it) { if (isEffect(it)) return fxHasAm(it) ? ['op', 'am'] : ['op']; const lk = it.type === 'fx' && it.kind === 'gunfire' && gunArmy(it), L = lk ? [] : isMapAnch(it) ? ['lon', 'lat'] : ['x', 'y']; if (it.type === 'portrait') L.push('ox', 'oy'); if (it.type === 'fx' && it.kind === 'gunfire') L.push(...(lk ? ['aim', 'rng'] : ['tlon', 'tlat'])); L.push('s', 'op'); if (it.type === 'fx') L.push('vol'); return L; }
 function mkKey(it, t) {
   const p = animAt(it, t), k = { t: r2(t) };
   for (const q of keyProps(it)) { const v = kdef(p, q); k[q] = ['lon', 'lat', 'ox', 'oy', 'tlon', 'tlat'].includes(q) ? r2(v) : +v.toFixed(4); }
@@ -1709,17 +1711,25 @@ function drawLegend(ctx, w, h, it, a, th) {
   ctx.restore(); return [x, y, bw, bh];
 }
 function drawEffect(ctx, w, h, it, t, a) {
-  const am = it.amount ?? .7;
+  const kv = animAt(it, t);   // keyframes: op = opacity, am = density (both 1 = as set in the panel)
+  a *= clamp(nz(kv.op, 1)); if (a <= 0) return;
+  const am = (it.amount ?? .7) * clamp(nz(kv.am, 1), 0, 3);
   ctx.save();
   if (SNOWVID[it.kind]) {
     const v = fxVideo(it);
     if (v) { if (!vidSeekMode) vidLive(it, t, v);
-      if (v.readyState >= 2) {
-        const z = clamp(nz(it.zoom, 1), 1, 4), vw = v.videoWidth || 640, vh = v.videoHeight || 360, sc = Math.max(w / vw, h / vh) * z, dw = vw * sc, dh = vh * sc, op = clamp(nz(it.opacity, 1));
+      const vw = v.videoWidth || 640, vh = v.videoHeight || 360;
+      // keep a copy of the last good frame: while the video is seeking (or loading) for a moment, that copy is shown,
+      // so the snow (and its haze) never drops out for a frame and the picture does not flash darker
+      let src = null;
+      if (v.readyState >= 2) { if (!v._last) { v._last = document.createElement('canvas'); v._last.width = vw; v._last.height = vh; v._lx = v._last.getContext('2d'); } v._lx.drawImage(v, 0, 0, vw, vh); v._ok = true; src = v; }
+      else if (v._ok) src = v._last;
+      if (src) {
+        const z = clamp(nz(it.zoom, 1), 1, 4), sc = Math.max(w / vw, h / vh) * z, dw = vw * sc, dh = vh * sc, op = clamp(nz(it.opacity, 1));
         ctx.globalCompositeOperation = 'screen';
         if (it.mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-        ctx.globalAlpha = a * op * Math.min(1, am); ctx.drawImage(v, (w - dw) / 2, (h - dh) / 2, dw, dh);
-        if (am > 1) { ctx.translate(w, h); ctx.rotate(Math.PI); ctx.globalAlpha = a * op * Math.min(1, am - 1); const s2 = 1.35; ctx.drawImage(v, (w - dw * s2) / 2, (h - dh * s2) / 2, dw * s2, dh * s2); }
+        ctx.globalAlpha = a * op * Math.min(1, am); ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        if (am > 1) { ctx.translate(w, h); ctx.rotate(Math.PI); ctx.globalAlpha = a * op * Math.min(1, am - 1); const s2 = 1.35; ctx.drawImage(src, (w - dw * s2) / 2, (h - dh * s2) / 2, dw * s2, dh * s2); }
       } }
   } else if (it.kind === 'rain') {
     const n = Math.round(700 * am), rain = true;
@@ -1957,7 +1967,7 @@ function drawEditorOverlay(pr) {
     c.setLineDash([]);
     if (it.points) for (const p of editPoints(it, false)) { const q = pr(p); if (!q) continue; c.beginPath(); c.arc(q[0], q[1], 7 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#e0452b'; c.lineWidth = 3 * s; c.stroke(); }
     const anc = v => isMapAnch(it) ? pr([v.lon, v.lat]) : [v.x * W(), v.y * H()];
-    if (isKeyed(it) && !isReliefFx(it) && it.keys?.length > 1) {   // where it travels: dashed path, a diamond per key
+    if (isKeyed(it) && !isEffect(it) && it.keys?.length > 1) {   // where it travels: dashed path, a diamond per key
       const K = it.keys, pts = []; for (let i = 0; i <= 80; i++) { const tt = lerp(K[0].t, K[K.length - 1].t, i / 80), q = anc(posAt(it, tt)); if (q) pts.push(q); }
       c.save(); c.setLineDash([6 * s, 5 * s]); c.strokeStyle = '#ffe08a'; c.lineWidth = 2 * s; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); c.setLineDash([]);
       for (const k of K) { const q = anc(posAt(it, k.t)); if (!q) continue; c.save(); c.translate(q[0], q[1]); c.rotate(Math.PI / 4); const r = (Math.abs(k.t - T) < .03 ? 7 : 5) * s; c.fillStyle = Math.abs(k.t - T) < .03 ? '#e0452b' : '#ffe08a'; c.fillRect(-r, -r, 2 * r, 2 * r); c.strokeStyle = '#120f0d'; c.lineWidth = 1.5 * s; c.strokeRect(-r, -r, 2 * r, 2 * r); c.restore(); }
@@ -2894,7 +2904,7 @@ function buildProps() {
     const snowy = !!SNOWVID[it.kind];
     h += F('Efekt', opt('kind', it.kind, { snow: 'Kar (rüzgârlı)', snowcalm: 'Kar (sakin)', blizzard: 'Kar fırtınası', rain: 'Yağmur', dim: 'Karartma', flash: 'Beyaz flaş', sepia: 'Eski film (sepya)', relief: 'Fiziki harita (zamanla)' }));
     if (snowy) h += F('Yoğunluk', rng('amount', it.amount ?? 1, 0, 2, .05)) + F('Opaklık', rng('opacity', it.opacity ?? 1, 0, 1, .05)) + F('Tane büyüklüğü', rng('zoom', it.zoom ?? 1, 1, 3, .05)) + F('Hız', rng('speed', it.speed ?? 1, .25, 2, .05)) + F('Ters yönden', chk('mirror', it.mirror))
-      + `<p class="hint">Gerçek kar görüntüsü (Videezy.com). Kar her zaman doğrudan ekranda, bütün katmanların ve yazıların önünde görünür. Yoğunluk 1’in üstünde ikinci bir kar katmanı eklenir. Ücretsiz lisansı gereği videonun açıklamasına “Kar görüntüsü: Videezy.com” yazman gerekir.</p>`;
+      + `<p class="hint">Gerçek kar görüntüsü (Videezy.com). Kar her zaman doğrudan ekranda, bütün katmanların ve yazıların önünde görünür. Yoğunluk 1’in üstünde ikinci bir kar katmanı eklenir. Ücretsiz lisansı gereği videonun açıklamasına “Kar görüntüsü: Videezy.com” yazman gerekir.</p><p class="hint">Kar yavaşça başlasın, yoğunlaşsın ya da dinsin diye aşağıdaki Dönüşüm’de opaklığa ve yoğunluğa kare ekleyebilirsin.</p>`;
     else if (it.kind === 'relief') {
       const thOn = theme().relief && theme().relief !== 'none';
       h += (thOn ? '' : F('Görünüm', opt('style', it.style === 'color' ? 'color' : 'shade', { shade: 'Gölgeli kabartma', color: 'Renkli fiziki harita' }))) + F('Yoğunluk', rng('amount', it.amount ?? .8, 0, 1, .05))
@@ -2932,13 +2942,14 @@ function buildProps() {
   el.innerHTML = h + `<datalist id="clist">${base().names.map(c => `<option value="${esc(I18N.lang === 'en' ? c.n : c.tr)}"></option>`).join('')}</datalist>`;
 }
 const vkHere = a => (a.vk || []).find(k => Math.abs(k.t - T) < .03);
-const kfHintText = it => { const K = it.keys || [], here = kfAtT(it, T); if (isReliefFx(it)) return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir ana git ve opaklığı değiştir: yeni kare kendiliğinden eklenir, fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.` : 'Oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve opaklığı değiştir; fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.'; return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir anda konumu, ölçeği ya da opaklığı değiştir (haritada sürükle, köşeden büyüt ya da aşağıya yaz): yeni kare kendiliğinden eklenir.` : 'CapCut gibi: oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve konumu, ölçeği ya da opaklığı değiştir; aradaki zamanda kendiliğinden geçer.'; };
+const kfHintText = it => { const K = it.keys || [], here = kfAtT(it, T); if (isEffect(it) && !isReliefFx(it)) return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir ana git ve opaklığı ya da yoğunluğu değiştir: yeni kare kendiliğinden eklenir, efekt aradaki zamanda yavaşça değişir.` : 'Oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve opaklığı ya da yoğunluğu değiştir; efekt aradaki zamanda yavaşça değişir (100 % = yukarıdaki ayar).'; if (isReliefFx(it)) return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir ana git ve opaklığı değiştir: yeni kare kendiliğinden eklenir, fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.` : 'Oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve opaklığı değiştir; fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.'; return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir anda konumu, ölçeği ya da opaklığı değiştir (haritada sürükle, köşeden büyüt ya da aşağıya yaz): yeni kare kendiliğinden eklenir.` : 'CapCut gibi: oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve konumu, ölçeği ya da opaklığı değiştir; aradaki zamanda kendiliğinden geçer.'; };
 function animUI(it) {
   const v = posAt(it, T), K = it.keys || [], here = kfAtT(it, T);
   let h = `<h3 style="margin-top:16px;display:flex;align-items:center;gap:6px">Dönüşüm<span style="flex:1"></span><button data-act="kfprev" title="Önceki kare" style="min-height:28px;padding:2px 8px">‹</button><button data-act="kf" class="${here ? 'on' : ''}" style="min-height:28px;padding:2px 9px" title="Bu ana kare ekle / buradaki kareyi sil (J)">${here ? '◆ Kareyi sil' : '◇ Kare ekle'}</button><button data-act="kfnext" title="Sonraki kare" style="min-height:28px;padding:2px 8px">›</button></h3>`;
   h += `<p class="hint" style="margin-top:0" id="kfHint">${kfHintText(it)}</p>`;
-  if (isReliefFx(it)) {
+  if (isEffect(it)) {
     h += F('Opaklık (%)', num('anim.op', Math.round(nz(v.op, 1) * 100), 1, 'min="0" max="100"'));
+    if (fxHasAm(it)) h += F('Yoğunluk (%)', num('anim.am', Math.round(nz(v.am, 1) * 100), 1, 'min="0" max="300"'));
     if (K.length > 1) h += F('Geçiş', opt('moveEase', it.moveEase || 'smooth', { smooth: 'Akıcı (karelerde durmaz)', accel: 'Yavaş başla, hızlan, yavaşlayarak dur', stop: 'Her karede yavaşla', linear: 'Doğrusal' }));
     return h;
   }
@@ -2952,7 +2963,7 @@ function animUI(it) {
 // keeps the Dönüşüm numbers in step with the playhead and with drags on the map
 function updAnimFields() {
   const it = selItem(); if (!it || !isKeyed(it)) return; const v = posAt(it, T), here = kfAtT(it, T);
-  for (const el of document.querySelectorAll('#props [data-k^="anim."]')) { if (el === document.activeElement) continue; const p = el.dataset.k.slice(5); el.value = p === 's' || p === 'op' || p === 'vol' ? Math.round(kdef(v, p) * 100) : p === 'aim' || p === 'rng' ? Math.round(nz(v[p], p === 'aim' ? 90 : 60)) : ['lon', 'lat', 'tlon', 'tlat'].includes(p) ? r2(v[p]) : +kdef(v, p).toFixed(4); }
+  for (const el of document.querySelectorAll('#props [data-k^="anim."]')) { if (el === document.activeElement) continue; const p = el.dataset.k.slice(5); el.value = p === 's' || p === 'op' || p === 'vol' || p === 'am' ? Math.round(kdef(v, p) * 100) : p === 'aim' || p === 'rng' ? Math.round(nz(v[p], p === 'aim' ? 90 : 60)) : ['lon', 'lat', 'tlon', 'tlat'].includes(p) ? r2(v[p]) : +kdef(v, p).toFixed(4); }
   const hn = $('#kfHint'); if (hn) hn.innerHTML = kfHintText(it);
   const b = $('#props [data-act="kf"]'); if (b) { b.textContent = here ? '◆ Kareyi sil' : '◇ Kare ekle'; b.classList.toggle('on', !!here); }
 }
@@ -2963,7 +2974,7 @@ $('#props').addEventListener('input', e => {
   if (el.type === 'number' && !isFinite(v)) return;
   if (k.startsWith('cam.')) { const c = P.camera[selCam]; c[k.slice(4)] = v; if (k === 'cam.t') { c.t = clamp(v, 0, P.duration); } if (k === 'cam.pitch') c.pitch = clamp(+v || 0, 0, MAXPITCH); if (k === 'cam.bearing') c.bearing = normB(v); viewOverride = null; dirty = true; buildTimeline(); commitSoon(); return; }
   const it = selAny(); if (!it) return;
-  if (k.startsWith('anim.')) { const p = k.slice(5); let val = +v; if (p === 's') val = clamp(val / 100, .05, 20); if (p === 'op') val = clamp(val / 100, 0, 1); if (p === 'vol') val = clamp(val / 100, 0, 3); if (p === 'aim') { val = ((val % 360) + 360) % 360; const l_ = $('#aimLbl'); if (l_) l_.textContent = aimName(val); } if (p === 'rng') val = Math.max(1, val); const tg = editPos(it); tg[p] = ['lon', 'lat', 'tlon', 'tlat'].includes(p) ? r2(val) : +val.toFixed(4); dirty = true; commitSoon(); if (p === 'vol' && playing) startAudio(); return; }
+  if (k.startsWith('anim.')) { const p = k.slice(5); let val = +v; if (p === 's') val = clamp(val / 100, .05, 20); if (p === 'op') val = clamp(val / 100, 0, 1); if (p === 'vol') val = clamp(val / 100, 0, 3); if (p === 'am') val = clamp(val / 100, 0, 3); if (p === 'aim') { val = ((val % 360) + 360) % 360; const l_ = $('#aimLbl'); if (l_) l_.textContent = aimName(val); } if (p === 'rng') val = Math.max(1, val); const tg = editPos(it); tg[p] = ['lon', 'lat', 'tlon', 'tlat'].includes(p) ? r2(val) : +val.toFixed(4); dirty = true; commitSoon(); if (p === 'vol' && playing) startAudio(); return; }
   if (isAudio(it)) {
     if (k === 'astart') { const len = it.end - it.start; it.start = Math.max(0, r2(v)); it.end = r2(it.start + len); fitDuration(); changed(true); return; }
     if (['fadeIn', 'fadeOut'].includes(k)) v = Math.max(0, v);

@@ -667,5 +667,9 @@ window.PS_I18N_EN = {
 "’ye bas. Sonra başka bir ana git ve opaklığı değiştir; fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.": ". Then go to another moment and change the opacity; the physical map fades in or out in between.",
 "◇ Opaklığı karelerle değiştir": "◇ Animate opacity with keyframes",
 "Fiziki haritayı zaman çizelgesine taşır; opaklığına kare ekleyip zamanla artırıp azaltabilirsin": "Moves the physical map onto the timeline so you can keyframe its opacity up and down over time",
-"Fiziki harita zaman çizelgesinde. Sağ paneldeki Dönüşüm’den opaklığına kare ekle.": "The physical map is now on the timeline. Add opacity keyframes under Transform in the right panel."
+"Fiziki harita zaman çizelgesinde. Sağ paneldeki Dönüşüm’den opaklığına kare ekle.": "The physical map is now on the timeline. Add opacity keyframes under Transform in the right panel.",
+"Yoğunluk (%)": "Density (%)",
+"\u0001 kare\u0001. Başka bir ana git ve opaklığı ya da yoğunluğu değiştir: yeni kare kendiliğinden eklenir, efekt aradaki zamanda yavaşça değişir.": "{} keyframes{}. Go to another moment and change the opacity or density: a new keyframe is added automatically and the effect changes smoothly in between.",
+"’ye bas. Sonra başka bir ana git ve opaklığı ya da yoğunluğu değiştir; efekt aradaki zamanda yavaşça değişir (100 % = yukarıdaki ayar).": ". Then go to another moment and change the opacity or density; the effect changes smoothly in between (100 % = the setting above).",
+"Kar yavaşça başlasın, yoğunlaşsın ya da dinsin diye aşağıdaki Dönüşüm’de opaklığa ve yoğunluğa kare ekleyebilirsin.": "To let the snow start gently, grow heavier or die down, add opacity and density keyframes under Transform below."
 };
