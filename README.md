@@ -1,5 +1,11 @@
 # PulsarStudio
 
+<p align="center">
+  <a href="https://nellpie.github.io/PulsarStudio/"><img src="https://img.shields.io/badge/%E2%96%B6%20Open%20in%20browser-Tar%C4%B1y%C4%B1c%C4%B1da%20a%C3%A7-7c6cff?style=for-the-badge" alt="Open in browser / Tarayıcıda aç" height="38"></a>
+</p>
+
+<p align="center"><a href="https://nellpie.github.io/PulsarStudio/">nellpie.github.io/PulsarStudio</a></p>
+
 **Browser-based map animation studio for history and war maps.**
 **Tarih ve savaş haritaları için tarayıcıda çalışan harita animasyon stüdyosu.**
 
@@ -21,6 +27,10 @@ Paint countries, draw arrows and front lines, place commanders, armies and warsh
 - **Bilingual UI:** English and Turkish, switch with the 🌐 button in the top bar
 
 ## 🚀 Getting started
+
+**Online:** click **▶ Open in browser** at the top, or go to [nellpie.github.io/PulsarStudio](https://nellpie.github.io/PulsarStudio/).
+
+**Offline:**
 
 1. Download this repository (**Code → Download ZIP**) and unzip it.
 2. Double-click **`index.html`**. It opens in your browser.
@@ -78,7 +88,7 @@ Images and sounds are embedded in the `data/*.js` files on purpose. This way the
 
 PulsarStudio, tarih ve savaş haritası videoları hazırlamak için tarayıcıda çalışan bir editör. Ülkeleri boyar, ok ve cephe hatları çizer, komutan, ordu ve savaş gemisi eklersin. Altyazı ve tarihleri yerleştirip kamerayı 3D hareket ettirirsin, sonucu MP4 olarak dışa aktarırsın. Kurulum, hesap ya da internet gerekmez.
 
-**Nasıl açılır:** Repoyu indir (**Code → Download ZIP**), zip'ten çıkar, `index.html` dosyasına çift tıkla.
+**Nasıl açılır:** En üstteki **▶ Tarayıcıda aç** butonuna tıkla ya da [nellpie.github.io/PulsarStudio](https://nellpie.github.io/PulsarStudio/) adresine git. İnternetsiz kullanmak için repoyu indir (**Code → Download ZIP**), zip'ten çıkar, `index.html` dosyasına çift tıkla.
 
 **Dil:** Varsayılan dil İngilizce. Üst çubuktaki 🌐 **EN / TR** tuşuyla Türkçeye geçilir, seçim hatırlanır.
 
