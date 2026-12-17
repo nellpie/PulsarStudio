@@ -272,7 +272,9 @@ function shapeAt(it, t) {
 const shapeKfAt = (it, t) => it.shapes?.find(k => Math.abs(k.t - t) < .03);
 // CapCut-style keyframes for placeable items: { t, lon/lat or x/y, ox/oy (portrait), s = scale, op = opacity }
 const KEYED = new Set(['portrait', 'army', 'ship', 'label', 'marker', 'text', 'legend', 'image', 'fx']);
-const isKeyed = it => !!it && KEYED.has(it.type);
+// Efekt › Fiziki harita (zamanla) can be keyframed too, but only its opacity
+const isReliefFx = it => !!it && it.type === 'effect' && it.kind === 'relief';
+const isKeyed = it => !!it && (KEYED.has(it.type) || isReliefFx(it));
 const isMover = isKeyed;
 const isMapAnch = it => !!it && (['portrait', 'army', 'ship', 'label', 'marker', 'fx'].includes(it.type) || (it.type === 'image' && it.anchor === 'map'));
 const kfOf = it => (it && (isAudio(it) ? it.vk : isKeyed(it) ? it.keys : it.shapes)) || [];
@@ -310,7 +312,7 @@ function animAt(it, t) {
   return o;
 }
 const posAt = animAt;
-function keyProps(it) { const lk = it.type === 'fx' && it.kind === 'gunfire' && gunArmy(it), L = lk ? [] : isMapAnch(it) ? ['lon', 'lat'] : ['x', 'y']; if (it.type === 'portrait') L.push('ox', 'oy'); if (it.type === 'fx' && it.kind === 'gunfire') L.push(...(lk ? ['aim', 'rng'] : ['tlon', 'tlat'])); L.push('s', 'op'); if (it.type === 'fx') L.push('vol'); return L; }
+function keyProps(it) { if (isReliefFx(it)) return ['op']; const lk = it.type === 'fx' && it.kind === 'gunfire' && gunArmy(it), L = lk ? [] : isMapAnch(it) ? ['lon', 'lat'] : ['x', 'y']; if (it.type === 'portrait') L.push('ox', 'oy'); if (it.type === 'fx' && it.kind === 'gunfire') L.push(...(lk ? ['aim', 'rng'] : ['tlon', 'tlat'])); L.push('s', 'op'); if (it.type === 'fx') L.push('vol'); return L; }
 function mkKey(it, t) {
   const p = animAt(it, t), k = { t: r2(t) };
   for (const q of keyProps(it)) { const v = kdef(p, q); k[q] = ['lon', 'lat', 'ox', 'oy', 'tlon', 'tlat'].includes(q) ? r2(v) : +v.toFixed(4); }
@@ -598,9 +600,15 @@ function layer(c, ow, oh) {
   const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, ow, oh); return c;
 }
 const reliefState = (th, t) => {
-  const on = th.relief && th.relief !== 'none'; let a = on ? (th.reliefOpacity ?? .8) : 0;
-  for (const it of P.items) if (it.type === 'effect' && it.kind === 'relief') a += vis(it, t) * (it.amount ?? .8);
-  return { kind: on ? th.relief : 'shade', a: Math.min(1, a), top: on ? !!th.reliefTop : true, blend: on ? (th.reliefBlend || 'soft-light') : 'soft-light' };
+  const on = th.relief && th.relief !== 'none'; let a = on ? (th.reliefOpacity ?? .8) : 0, best = null, bestA = -1;
+  for (const it of P.items) if (isReliefFx(it)) {
+    const ai = vis(it, t) * (it.amount ?? .8) * clamp(nz(animAt(it, t).op, 1));   // keyframed opacity (Dönüşüm)
+    a += ai; if (ai > bestA) { bestA = ai; best = it; }
+  }
+  if (on || !best) return { kind: on ? th.relief : 'shade', a: Math.min(1, a), top: on ? !!th.reliefTop : true, blend: on ? (th.reliefBlend || 'soft-light') : 'soft-light' };
+  // project relief off: the effect brings its own look (shaded relief or coloured physical map)
+  const col = best.style === 'color';
+  return { kind: col ? 'color' : 'shade', a: Math.min(1, a), top: col ? !!best.top : true, blend: col ? (best.blend || 'source-over') : (best.blend || 'soft-light') };
 };
 const imgCache = new Map();
 function img(src) {
@@ -1942,7 +1950,7 @@ function drawEditorOverlay(pr) {
     c.setLineDash([]);
     if (it.points) for (const p of editPoints(it, false)) { const q = pr(p); if (!q) continue; c.beginPath(); c.arc(q[0], q[1], 7 * s, 0, 7); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#e0452b'; c.lineWidth = 3 * s; c.stroke(); }
     const anc = v => isMapAnch(it) ? pr([v.lon, v.lat]) : [v.x * W(), v.y * H()];
-    if (isKeyed(it) && it.keys?.length > 1) {   // where it travels: dashed path, a diamond per key
+    if (isKeyed(it) && !isReliefFx(it) && it.keys?.length > 1) {   // where it travels: dashed path, a diamond per key
       const K = it.keys, pts = []; for (let i = 0; i <= 80; i++) { const tt = lerp(K[0].t, K[K.length - 1].t, i / 80), q = anc(posAt(it, tt)); if (q) pts.push(q); }
       c.save(); c.setLineDash([6 * s, 5 * s]); c.strokeStyle = '#ffe08a'; c.lineWidth = 2 * s; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); c.setLineDash([]);
       for (const k of K) { const q = anc(posAt(it, k.t)); if (!q) continue; c.save(); c.translate(q[0], q[1]); c.rotate(Math.PI / 4); const r = (Math.abs(k.t - T) < .03 ? 7 : 5) * s; c.fillStyle = Math.abs(k.t - T) < .03 ? '#e0452b' : '#ffe08a'; c.fillRect(-r, -r, 2 * r, 2 * r); c.strokeStyle = '#120f0d'; c.lineWidth = 1.5 * s; c.strokeRect(-r, -r, 2 * r, 2 * r); c.restore(); }
@@ -2880,6 +2888,11 @@ function buildProps() {
     h += F('Efekt', opt('kind', it.kind, { snow: 'Kar (rüzgârlı)', snowcalm: 'Kar (sakin)', blizzard: 'Kar fırtınası', rain: 'Yağmur', dim: 'Karartma', flash: 'Beyaz flaş', sepia: 'Eski film (sepya)', relief: 'Fiziki harita (zamanla)' }));
     if (snowy) h += F('Yoğunluk', rng('amount', it.amount ?? 1, 0, 2, .05)) + F('Opaklık', rng('opacity', it.opacity ?? 1, 0, 1, .05)) + F('Tane büyüklüğü', rng('zoom', it.zoom ?? 1, 1, 3, .05)) + F('Hız', rng('speed', it.speed ?? 1, .25, 2, .05)) + F('Ters yönden', chk('mirror', it.mirror))
       + `<p class="hint">Gerçek kar görüntüsü (Videezy.com). Kar her zaman doğrudan ekranda, bütün katmanların ve yazıların önünde görünür. Yoğunluk 1’in üstünde ikinci bir kar katmanı eklenir. Ücretsiz lisansı gereği videonun açıklamasına “Kar görüntüsü: Videezy.com” yazman gerekir.</p>`;
+    else if (it.kind === 'relief') {
+      const thOn = theme().relief && theme().relief !== 'none';
+      h += (thOn ? '' : F('Görünüm', opt('style', it.style === 'color' ? 'color' : 'shade', { shade: 'Gölgeli kabartma', color: 'Renkli fiziki harita' }))) + F('Yoğunluk', rng('amount', it.amount ?? .8, 0, 1, .05))
+        + `<p class="hint">${thOn ? 'Proje ayarlarında fiziki harita açık: bu efekt onun üstüne eklenir ve görünümünü oradan alır. ' : ''}Opaklığı zamanla artırıp azaltmak için aşağıdaki Dönüşüm’de kare ekle.</p>`;
+    }
     else h += F('Yoğunluk', rng('amount', it.amount, 0, 1, .05));
   }
   if (ty === 'fx') {
@@ -2912,11 +2925,16 @@ function buildProps() {
   el.innerHTML = h + `<datalist id="clist">${base().names.map(c => `<option value="${esc(I18N.lang === 'en' ? c.n : c.tr)}"></option>`).join('')}</datalist>`;
 }
 const vkHere = a => (a.vk || []).find(k => Math.abs(k.t - T) < .03);
-const kfHintText = it => { const K = it.keys || [], here = kfAtT(it, T); return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir anda konumu, ölçeği ya da opaklığı değiştir (haritada sürükle, köşeden büyüt ya da aşağıya yaz): yeni kare kendiliğinden eklenir.` : 'CapCut gibi: oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve konumu, ölçeği ya da opaklığı değiştir; aradaki zamanda kendiliğinden geçer.'; };
+const kfHintText = it => { const K = it.keys || [], here = kfAtT(it, T); if (isReliefFx(it)) return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir ana git ve opaklığı değiştir: yeni kare kendiliğinden eklenir, fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.` : 'Oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve opaklığı değiştir; fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.'; return K.length ? `${K.length} kare${here ? ' · şu an bir karedesin' : ''}. Başka bir anda konumu, ölçeği ya da opaklığı değiştir (haritada sürükle, köşeden büyüt ya da aşağıya yaz): yeni kare kendiliğinden eklenir.` : 'CapCut gibi: oynatma çizgisini bir ana getir, <b>◇ Kare ekle</b>’ye bas. Sonra başka bir ana git ve konumu, ölçeği ya da opaklığı değiştir; aradaki zamanda kendiliğinden geçer.'; };
 function animUI(it) {
   const v = posAt(it, T), K = it.keys || [], here = kfAtT(it, T);
   let h = `<h3 style="margin-top:16px;display:flex;align-items:center;gap:6px">Dönüşüm<span style="flex:1"></span><button data-act="kfprev" title="Önceki kare" style="min-height:28px;padding:2px 8px">‹</button><button data-act="kf" class="${here ? 'on' : ''}" style="min-height:28px;padding:2px 9px" title="Bu ana kare ekle / buradaki kareyi sil (J)">${here ? '◆ Kareyi sil' : '◇ Kare ekle'}</button><button data-act="kfnext" title="Sonraki kare" style="min-height:28px;padding:2px 8px">›</button></h3>`;
   h += `<p class="hint" style="margin-top:0" id="kfHint">${kfHintText(it)}</p>`;
+  if (isReliefFx(it)) {
+    h += F('Opaklık (%)', num('anim.op', Math.round(nz(v.op, 1) * 100), 1, 'min="0" max="100"'));
+    if (K.length > 1) h += F('Geçiş', opt('moveEase', it.moveEase || 'smooth', { smooth: 'Akıcı (karelerde durmaz)', accel: 'Yavaş başla, hızlan, yavaşlayarak dur', stop: 'Her karede yavaşla', linear: 'Doğrusal' }));
+    return h;
+  }
   h += it.type === 'fx' && it.kind === 'gunfire' && gunArmy(it) ? '' : isMapAnch(it) ? F('Boylam', num('anim.lon', r2(v.lon), .01)) + F('Enlem', num('anim.lat', r2(v.lat), .01)) : F('Yatay konum', rng('anim.x', v.x, -.2, 1.2, .002)) + F('Dikey konum', rng('anim.y', v.y, -.2, 1.2, .002));
   if (it.type === 'fx' && it.kind === 'gunfire' && !gunArmy(it)) h += F('Hedef boylam', num('anim.tlon', r2(nz(v.tlon, 0)), .01)) + F('Hedef enlem', num('anim.tlat', r2(nz(v.tlat, 0)), .01));
   h += F('Ölçek (%)', num('anim.s', Math.round(nz(v.s, 1) * 100), 1, 'min="5" max="2000"')) + F('Opaklık (%)', num('anim.op', Math.round(nz(v.op, 1) * 100), 1, 'min="0" max="100"'));
@@ -3041,6 +3059,7 @@ function buildProject() {
   ${F('Karışım', `<select data-p="reliefBlend">${Object.entries({ 'soft-light': 'Yumuşak ışık', multiply: 'Koyulaştır', overlay: 'Bindirme', screen: 'Aydınlat', luminosity: 'Parlaklık', 'source-over': 'Normal' }).map(([a, b]) => `<option value="${a}"${a === (th.reliefBlend || 'soft-light') ? ' selected' : ''}>${b}</option>`).join('')}</select>`)}
   ${F('Konum', `<select data-p="reliefTop"><option value="1"${th.reliefTop ? ' selected' : ''}>Ülke renklerinin üstünde</option><option value=""${th.reliefTop ? '' : ' selected'}>Ülke renklerinin altında</option></select>`)}` : ''}
   <p class="hint">Dağlar ve ovalar görünür. Zamanla açılıp kapanması için Efekt › “Fiziki harita (zamanla)” ekleyebilirsin.</p>
+  ${th.relief && th.relief !== 'none' ? `<button data-p-act="reliefToFx" title="Fiziki haritayı zaman çizelgesine taşır; opaklığına kare ekleyip zamanla artırıp azaltabilirsin">◇ Opaklığı karelerle değiştir</button>` : ''}
   ${F('Yakın plan', `<label class="row" style="flex-wrap:nowrap"><input type="checkbox" data-p="reliefDetail" ${th.reliefDetail !== false ? 'checked' : ''}> Ayrıntılı arazi (internet)</label>`)}
   <p class="hint">Yakınlaşınca dağlar gerçek yükseklik verisiyle (AWS Terrain Tiles) keskinleşir. İnternet yoksa harita eskisi gibi görünür.</p>
   <h3 style="margin-top:16px">Bulutlar</h3>
@@ -3094,6 +3113,11 @@ $('#projPane').addEventListener('change', e => {
 $('#projPane').addEventListener('keydown', e => { if (e.target.dataset.p === 'duration' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
 $('#projPane').addEventListener('click', e => {
   if (e.target.dataset.pAct === 'fadeAll') { const L = allClips(); applyFades(L, P.fade.in, P.fade.out); changed(true); commit(); buildProps(); $('#tip').textContent = `${L.length} bileşene ${P.fade.in} sn açılış, ${P.fade.out} sn kapanış fade’i uygulandı.`; return; }
+  if (e.target.dataset.pAct === 'reliefToFx') {   // the project's physical map becomes a clip over the whole video, same look
+    const th = P.theme, it = fixItem({ type: 'effect', kind: 'relief', name: i18nT('Fiziki harita'), style: th.relief === 'color' ? 'color' : 'shade', amount: th.reliefOpacity ?? .8, top: !!th.reliefTop, blend: th.reliefBlend || (th.relief === 'color' ? 'source-over' : 'soft-light'), start: 0, end: P.duration, fadeIn: 0, fadeOut: 0 });
+    placeOnTop(it); P.items.push(it); P.theme.relief = 'none'; select(it.id); changed(true); commit(); buildProject(); buildProps();
+    $('#tip').textContent = 'Fiziki harita zaman çizelgesinde. Sağ paneldeki Dönüşüm’den opaklığına kare ekle.'; return;
+  }
   if (e.target.dataset.pAct === 'clSeed') { P.clouds = fixClouds({ ...P.clouds, seed: P.clouds.seed % 997 + 1 }); dirty = true; commit(); return; }
   if (e.target.dataset.pAct === 'reset') { P.theme = { ...keepRelief(), preset: P.theme.preset }; buildProject(); dirty = true; commit(); } });
 $('#pname').addEventListener('input', e => { P.name = e.target.value; commitSoon(); });
@@ -3203,8 +3227,8 @@ for (const id of ['#exRes', '#exQ', '#exDisk']) $(id).addEventListener('change',
 $('#exStop').onclick = () => exAbort?.abort();
 async function ready() {
   await loadHi(); if (bkey(P.basemap) === 'modern') await loadM10();
-  const rl = reliefState(theme(), 0), anyR = (theme().relief && theme().relief !== 'none') || P.items.some(i => i.type === 'effect' && i.kind === 'relief');
-  if (anyR) { const ims = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { rTile(rl.kind, i, j); ims.push(reliefCache.get(`${rl.kind}_${i}_${j}.jpg`)); } await Promise.all(ims.map(im => im.decode().catch(() => { }))); }
+  const kinds = new Set(); if (theme().relief && theme().relief !== 'none') kinds.add(theme().relief); for (const i of P.items) if (isReliefFx(i)) kinds.add(theme().relief && theme().relief !== 'none' ? theme().relief : i.style === 'color' ? 'color' : 'shade');
+  if (kinds.size) { const ims = []; for (const kd of kinds) for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { rTile(kd, i, j); ims.push(reliefCache.get(`${kd}_${i}_${j}.jpg`)); } await Promise.all(ims.map(im => im.decode().catch(() => { }))); }
   await document.fonts.ready; const th = theme(); await Promise.all([0, 1, 2].map(w => document.fonts.load(font(w, 40, th.font), 'ŞĞİçöü')).concat(document.fonts.load(subFont(40, th.font))));
   for (const it of P.items) if ((it.type === 'image' || it.type === 'portrait') && it.src) { const src = it.src.startsWith('media:') ? MEDIA.get(it.src.slice(6))?.url : it.src; if (!src) continue; const im = new Image(); im.src = src; try { await im.decode(); } catch (e) { } img(it.src); }
   for (const it of P.items) if ((it.type === 'portrait' || it.type === 'army' || it.type === 'ship') && it.flag?.startsWith('media:')) { const u = MEDIA.get(it.flag.slice(6))?.url; if (!u) continue; const im = new Image(); im.src = u; try { await im.decode(); } catch (e) { } img(it.flag); }

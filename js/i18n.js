@@ -24,6 +24,12 @@
   }
   PATS.sort((a, b) => b.n - a.n);
 
+  // exact sentence or pattern only (no splitting): used when looking for sentence groups
+  function trExact(s) {
+    const core = s.trim(); let out = DICT.get(core);
+    if (out == null) for (const p of PATS) { const m = core.match(p.re); if (!m) continue; let i = 1; out = p.v.replace(/\{\}/g, () => { const g = m[i++] ?? ''; const t = g.trim() ? trExact(g) : null; return t ?? g; }); break; }
+    return out;
+  }
   function tr(s) {
     if (!s || !/[A-Za-zÀ-ž]/.test(s)) return null;
     const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
@@ -42,7 +48,7 @@
         const res = []; let any = false;
         for (let i = 0; i < parts.length;) {
           let j = parts.length, t = null;
-          for (; j > i; j--) { t = (j - i === parts.length) ? null : tr(parts.slice(i, j).join(' ')); if (t != null) break; }
+          for (; j > i; j--) { t = (j - i === parts.length) ? null : trExact(parts.slice(i, j).join(' ')); if (t != null) break; }
           if (t != null) { res.push(t.trim()); any = true; i = j; } else { res.push(parts[i]); i++; }
         }
         if (any) out = res.join(' ');

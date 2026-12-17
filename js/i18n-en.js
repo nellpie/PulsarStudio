@@ -659,5 +659,13 @@ window.PS_I18N_EN = {
 "Yakın plan": "Close-up",
 "Ayrıntılı arazi (internet)": "Detailed terrain (internet)",
 "Yakınlaşınca dağlar gerçek yükseklik verisiyle (AWS Terrain Tiles) keskinleşir. İnternet yoksa harita eskisi gibi görünür.": "When you zoom in, mountains are sharpened with real elevation data (AWS Terrain Tiles). Without internet the map looks as before.",
-"Arazi ayrıntısı indiriliyor… \u0001/\u0001": "Downloading terrain detail… {}/{}"
+"Arazi ayrıntısı indiriliyor… \u0001/\u0001": "Downloading terrain detail… {}/{}",
+"Proje ayarlarında fiziki harita açık: bu efekt onun üstüne eklenir ve görünümünü oradan alır.": "The physical map is on in the project settings: this effect is added on top of it and takes its look from there.",
+"Opaklığı zamanla artırıp azaltmak için aşağıdaki Dönüşüm’de kare ekle.": "To raise and lower its opacity over time, add keyframes under Transform below.",
+"\u0001 kare\u0001. Başka bir ana git ve opaklığı değiştir: yeni kare kendiliğinden eklenir, fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.": "{} keyframes{}. Go to another moment and change the opacity: a new keyframe is added automatically and the physical map fades in or out in between.",
+"Oynatma çizgisini bir ana getir,": "Move the playhead to a moment, press",
+"’ye bas. Sonra başka bir ana git ve opaklığı değiştir; fiziki harita aradaki zamanda yavaşça belirir ya da kaybolur.": ". Then go to another moment and change the opacity; the physical map fades in or out in between.",
+"◇ Opaklığı karelerle değiştir": "◇ Animate opacity with keyframes",
+"Fiziki haritayı zaman çizelgesine taşır; opaklığına kare ekleyip zamanla artırıp azaltabilirsin": "Moves the physical map onto the timeline so you can keyframe its opacity up and down over time",
+"Fiziki harita zaman çizelgesinde. Sağ paneldeki Dönüşüm’den opaklığına kare ekle.": "The physical map is now on the timeline. Add opacity keyframes under Transform in the right panel."
 };
