@@ -1073,9 +1073,16 @@ function portLayout(p, it, cam) {
   const cx = p[0] + num_(it.ox, 0) * q, cy = p[1] + num_(it.oy, -250) * q;
   const plH = S * (it.sub ? .27 : .2), plW = S * .86, plY = cy + hw * .6;
   const fr = hw * .34, fx = cx + hw * .8, fy = cy - hw * .8;
-  let ex = EXIT_V[it.exit] ? it.exit : null;
-  if (!ex) { let bd = Infinity; for (const [k, v] of Object.entries(EXIT_V)) { const d = Math.hypot(cx + v[0] * hw - p[0], cy + v[1] * hw - p[1]); if (d < bd) { bd = d; ex = k; } } }
-  const ax = cx + EXIT_V[ex][0] * hw, ay = cy + EXIT_V[ex][1] * hw;
+  let ax, ay;
+  if (EXIT_V[it.exit]) { ax = cx + EXIT_V[it.exit][0] * hw; ay = cy + EXIT_V[it.exit][1] * hw; }
+  else {
+    // automatic: the line points at the octagon's centre and ends where it meets the edge. This slides smoothly around the
+    // octagon as the point or the octagon moves (picking the nearest of 8 fixed exits made the line end jump).
+    let ux = p[0] - cx, uy = p[1] - cy; const ul = Math.hypot(ux, uy);
+    if (ul < 1e-6) { ux = 0; uy = 1; } else { ux /= ul; uy /= ul; }
+    let m = 0; for (let k = 0; k < 8; k++) { const an = k * Math.PI / 4, d = ux * Math.cos(an) + uy * Math.sin(an); if (d > m) m = d; }   // edge normals of the flat-topped octagon
+    ax = cx + ux * hw / m; ay = cy + uy * hw / m;
+  }
   const hasFlag = !!it.flag, x0 = cx - Math.max(hw, plW / 2), x1 = Math.max(cx + Math.max(hw, plW / 2), hasFlag ? fx + fr : -Infinity), y0 = Math.min(cy - hw, hasFlag ? fy - fr : Infinity), y1 = Math.max(cy + hw, plY + plH / 2);
   return { q, S, hw, cx, cy, plH, plW, plY, fr, fx, fy, ax, ay, box: [x0, y0, x1 - x0, y1 - y0] };
 }
