@@ -1760,7 +1760,7 @@ function sprite(ctx, key, f, x, y, w, h, rot = 0) {
   if (rot) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.drawImage(im, sx, sy, m.fw, m.fh, -w / 2, -h / 2, w, h); ctx.restore(); }
   else ctx.drawImage(im, sx, sy, m.fw, m.fh, x - w / 2, y - h / 2, w, h);
 }
-const aimName = d => { d = ((Math.round(d) % 360) + 360) % 360; return d + '° ' + ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'][Math.round(d / 45) % 8]; };
+const aimName = d => { d = ((Math.round(d) % 360) + 360) % 360; return d + '° ' + (window.I18N?.lang === 'en' ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] : ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'])[Math.round(d / 45) % 8]; };
 const FXKINDS = { explosion: 'Patlama', fire: 'Yangın / ateş', gunfire: 'Silahla ateş (tarama)' };
 const FXSIZE = { explosion: 150, fire: 90, gunfire: 90 };
 // when each blast of an explosion item goes off (several blasts, optionally repeating)
@@ -1786,12 +1786,21 @@ function aimTo(it, t, g) {   // direction and range from the army to a map point
   const [lo, la] = fxFrom(it, it, t), dx = wrapLon(g[0] - lo) * 111.32 * Math.cos(la * Math.PI / 180), dy = (g[1] - la) * 111.32;
   return [Math.round(((Math.atan2(dx, dy) * 180 / Math.PI) + 360) % 360), Math.max(1, Math.round(Math.hypot(dx, dy)))];
 }
-// the shots, taken from the gun sound itself, so every flash and tracer comes with a bang
-const GUNON = {"mg": {"d": 9.0, "on": [0.032, 0.123, 0.214, 0.324, 0.371, 0.71, 0.801, 0.892, 0.983, 1.076, 1.165, 1.813, 1.906, 1.996, 2.093, 2.402, 2.493, 2.585, 2.677, 2.768, 2.861, 2.951, 3.049, 3.499, 3.598, 3.689, 3.782, 3.876, 3.968, 4.057, 4.147, 4.238, 4.329, 4.795, 4.887, 4.977, 5.069, 5.159, 5.251, 5.342, 5.435, 5.523, 5.613, 5.703, 6.135, 6.227, 6.32, 6.417, 6.493, 6.914, 7.006, 7.097, 7.18, 7.223, 7.742, 7.833, 7.924, 8.007, 8.097]}, "rifle": {"d": 10.0, "on": [0.137, 0.973, 1.252, 1.435, 1.756, 1.928, 2.489, 2.763, 3.333, 4.402, 4.585, 5.161, 6.023, 6.985, 7.146, 7.924, 8.821, 9.811, 9.981]}};
+// the shots, taken from the gun sound itself, so every flash and tracer comes with a bang. The machine gun loops are made of
+// whole, real recorded full-auto 7.62 mm bursts (near and mid distance, CC0, The Free Firearm Sound Library); the far sound
+// is its own recording, so it has its own shot table.
+const GUNON = {"mg": {"d": 10.0, "on": [0.113, 0.2135, 0.305, 0.3985, 0.492, 0.5835, 0.673, 0.7625, 0.854, 0.945, 1.5645, 1.657, 1.748, 1.839, 2.6645, 2.756, 2.8465, 2.9395, 3.0295, 3.1215, 3.212, 3.3045, 3.3935, 3.483, 3.573, 4.2635, 4.355, 4.4455, 4.5355, 5.2133, 5.3164, 5.4103, 5.5062, 5.6021, 5.6959, 5.7877, 5.8795, 5.9733, 6.0667, 6.7132, 6.8029, 6.8917, 6.9799, 7.5641, 7.6534, 7.7417, 7.8324, 7.9202, 8.01, 8.0983, 8.1885, 8.2754, 8.3627, 8.4505, 9.0647, 9.1586, 9.251, 9.3434]}, "mg_far": {"d": 10.0, "on": [0.1145, 0.206, 0.3095, 0.3665, 0.4555, 0.5735, 0.664, 0.786, 1.4645, 1.541, 1.634, 1.7385, 1.817, 2.6145, 2.686, 2.7975, 2.8705, 2.9805, 3.074, 3.164, 3.2665, 4.1645, 4.256, 4.35, 5.1645, 5.231, 5.3465, 5.4375, 5.5295, 5.62, 6.6645, 6.7555, 6.855, 6.9205, 7.0265, 7.5641, 7.6534, 7.7544, 7.81, 7.8968, 8.012, 8.1002, 8.2193, 9.0645, 9.166, 9.26, 9.385]}, "rifle": {"d": 10.0, "on": [0.1368, 0.9726, 1.2526, 1.4395, 1.7424, 1.9277, 2.4882, 2.763, 3.3321, 4.4023, 4.5894, 5.1594, 6.0232, 6.9853, 7.1459, 7.9242, 8.8205, 9.7965, 9.9818]}};
+// several shooters sound like several guns: up to 3 copies of the gun loop, each starting at its own moment, a little
+// slower or faster (so a slightly different pitch and rhythm) and placed left / right. Layer 0 is the one a single shooter uses.
+const gunLayers = it => { const n = clamp(Math.round(nz(it.amount, 1)), 1, 10), L = n <= 1 ? 1 : n <= 3 ? 2 : 3; return [{ ph: hash01(it.id, 5), r: 1, pan: 0 }, { ph: hash01(it.id, 61), r: .955, pan: -.45 }, { ph: hash01(it.id, 97), r: 1.045, pan: .45 }].slice(0, L); };
 function gunShots(it, a, b) {
-  const w = it.weapon === 'rifle' ? 'rifle' : 'mg', on = GUNON[w].on, D = fxSound(w)?.duration || GUNON[w].d, t0 = it.start - hash01(it.id, 5) * D, out = [];
+  const w0 = it.weapon === 'rifle' ? 'rifle' : 'mg', w = it.dist === 'far' && GUNON[w0 + '_far'] && fxSound(w0 + '_far') ? w0 + '_far' : w0;
+  const on = GUNON[w].on, D0 = fxSound(w)?.duration || GUNON[w].d, out = [];
   const lo = Math.max(a, it.start), hi = Math.min(b, it.end); if (hi < lo) return out;
-  for (let k = Math.floor((lo - t0) / D) - 1; t0 + k * D <= hi; k++) for (let j = 0; j < on.length; j++) { const ts = t0 + k * D + on[j]; if (ts >= lo && ts <= hi) out.push({ ts, j: k * on.length + j }); }
+  gunLayers(it).forEach((Ly, li) => {
+    const D = D0 / Ly.r, t0 = it.start - Ly.ph * D;   // the same timing soundSegs() gives this layer's sound
+    for (let k = Math.floor((lo - t0) / D) - 1; t0 + k * D <= hi; k++) for (let j = 0; j < on.length; j++) { const ts = t0 + k * D + on[j] / Ly.r; if (ts >= lo && ts <= hi) out.push({ ts, j: li * 1e6 + k * on.length + j, li }); }
+  });
   return out;
 }
 const scatter = (it, i, sp, c) => { if (!i) return [0, 0]; const an = hash01(it.id, i * 3 + 1) * 6.283, r = Math.sqrt(hash01(it.id, i * 3 + 2)) * sp; return [Math.cos(an) * r, Math.sin(an) * r * c]; };
@@ -1833,32 +1842,76 @@ function drawFx(ctx, pr, it, v, t, a, s, selOn) {
   }
   ctx.restore(); return box;
 }
+// dust from bullet strikes: the white puff sprite tinted the colour of dry earth (made once)
+let DIRT = null;
+function dirtSheet() {
+  if (DIRT) return DIRT; const im = FXA('puff'); if (!im || !im.complete || !im.naturalWidth) return null;
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d');
+  x.drawImage(im, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = '#b08a5c'; x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'destination-in'; x.drawImage(im, 0, 0); return (DIRT = c);
+}
+function dirtSprite(ctx, f, x, y, w, h) { const im = dirtSheet(), m = FXM.puff; if (!im) return sprite(ctx, 'puff', f, x, y, w, h); f = ((Math.floor(f) % m.n) + m.n) % m.n; ctx.drawImage(im, (f % m.cols) * m.fw, Math.floor(f / m.cols) * m.fh, m.fw, m.fh, x - w / 2, y - h / 2, w, h); }
+// the glowing parts of a shot are drawn once into small pictures and then only stamped (much cheaper than gradients every frame)
+const GUNSPR = {};
+function gunSpr(k) {
+  if (GUNSPR[k]) return GUNSPR[k];
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  if (k === 'glow') { c.width = c.height = 128; const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,196,110,1)'); g.addColorStop(.35, 'rgba(255,150,60,.55)'); g.addColorStop(1, 'rgba(255,110,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
+  if (k === 'cone') { c.width = 256; c.height = 64; const g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, 'rgba(255,255,235,1)'); g.addColorStop(.25, 'rgba(255,214,120,.95)'); g.addColorStop(1, 'rgba(255,120,30,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(0, 32 - 5.6); x.quadraticCurveTo(115, 16, 256, 32); x.quadraticCurveTo(115, 48, 0, 32 + 5.6); x.closePath(); x.fill(); }
+  if (k === 'star') { c.width = c.height = 128; x.translate(64, 64); x.lineCap = 'round'; x.lineWidth = 3; for (let r = 0; r < 4; r++) { const an = r * Math.PI / 2, rl = r % 2 ? 40 : 62, g = x.createLinearGradient(0, 0, Math.cos(an) * rl, Math.sin(an) * rl); g.addColorStop(0, 'rgba(255,240,200,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.strokeStyle = g; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(an) * rl, Math.sin(an) * rl); x.stroke(); } }
+  if (k === 'tracer') { c.width = 256; c.height = 48;   // tail on the left, head on the right: a wide soft glow and a thin hot core
+    const g1 = x.createLinearGradient(0, 0, 256, 0); g1.addColorStop(0, 'rgba(255,90,30,0)'); g1.addColorStop(1, 'rgba(255,120,45,.7)'); x.strokeStyle = g1; x.lineCap = 'round'; x.lineWidth = 30; x.globalAlpha = .7; x.beginPath(); x.moveTo(16, 24); x.lineTo(240, 24); x.stroke();
+    const g2 = x.createLinearGradient(0, 0, 256, 0); g2.addColorStop(0, 'rgba(255,140,60,0)'); g2.addColorStop(.6, 'rgba(255,190,110,.9)'); g2.addColorStop(1, 'rgba(255,250,225,1)'); x.globalAlpha = 1; x.strokeStyle = g2; x.lineWidth = 8; x.beginPath(); x.moveTo(16, 24); x.lineTo(240, 24); x.stroke(); }
+  return (GUNSPR[k] = c);
+}
+const GUN_SCALE = 1.3;   // the whole effect, a bit bigger than the size number says (older projects grow with it)
 function drawGunfire(ctx, pr, it, v, t, a, s, selOn) {
   const ll0 = fxFrom(it, v, t), O = pr(ll0), Tg = pr(gunTarget(it, v, t)); if (!O || !Tg) return null;
-  const cam = camInfo(pr, ll0), q = cam.q * s, R = Math.max(6, nz(it.size, 90) * q), sp = Math.max(0, nz(it.spread, 70)) * q;
+  const cam = camInfo(pr, ll0), q = cam.q * s, R = Math.max(7, nz(it.size, 90) * q * GUN_SCALE), sp = Math.max(0, nz(it.spread, 70)) * q;
   let dx = Tg[0] - O[0], dy = Tg[1] - O[1]; const Ln = Math.hypot(dx, dy) || 1; dx /= Ln; dy /= Ln; const px = -dy, py = dx, rot = Math.atan2(dy, dx);
-  const box = [Math.min(O[0], Tg[0]) - R * .6 - sp, Math.min(O[1], Tg[1]) - R * .6 - sp, Math.abs(Tg[0] - O[0]) + R * 1.2 + 2 * sp, Math.abs(Tg[1] - O[1]) + R * 1.2 + 2 * sp];
+  const box = [Math.min(O[0], Tg[0]) - R * .8 - sp, Math.min(O[1], Tg[1]) - R * .8 - sp, Math.abs(Tg[0] - O[0]) + R * 1.6 + 2 * sp, Math.abs(Tg[1] - O[1]) + R * 1.6 + 2 * sp];
   if (a <= 0) return box;
-  const n = clamp(Math.round(nz(it.amount, 1)), 1, 10), mg = it.weapon !== 'rifle', travel = clamp(Ln / (R * 14), .08, .35), keep = travel + .55;
+  const n = clamp(Math.round(nz(it.amount, 1)), 1, 10), mg = it.weapon !== 'rifle', travel = clamp(Ln / (R * 12), .08, .32), keep = travel + .7, SMOKE = 1.4;
+  const FL = mg ? .045 : .075;              // a muzzle flash lasts a little less than the time to the next round
+  const flat = Math.max(.45, cam.c);         // the map is tilted: ground things get flatter
   ctx.save();
-  for (const { ts, j: k } of gunShots(it, t - keep, t)) {
+  for (const { ts, j: k } of gunShots(it, t - Math.max(keep, SMOKE), t)) {
     const age = t - ts, i = n > 1 ? Math.floor(hash01(it.id, k * 7 + 3) * n) : 0;
     const off = n > 1 ? (i / (n - 1) - .5) * 2 * sp : 0, ox = O[0] + px * off, oy = O[1] + py * off, tx = Tg[0] + px * off * 1.4, ty = Tg[1] + py * off * 1.4;
-    {
-      const jx = (hash01(it.id, k * 13 + i) - .5) * R * 1.1, jy = (hash01(it.id, k * 17 + i) - .5) * R * .6 * Math.max(.4, cam.c);
-      const ex = tx + jx, ey = ty + jy, mx = ox + dx * R * .22, my = oy + dy * R * .22;
-      if (age < .07) {   // muzzle flash
-        ctx.globalAlpha = a; sprite(ctx, 'muzzle', k + i, mx + dx * R * .3, my + dy * R * .3, R * .75, R * .375, rot);
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * .7; sprite(ctx, 'flash', k, mx, my, R * .32, R * .32); ctx.globalCompositeOperation = 'source-over';
+    const jx = (hash01(it.id, k * 13 + i) - .5) * R * 1.1, jy = (hash01(it.id, k * 17 + i) - .5) * R * .6 * flat;
+    const ex = tx + jx, ey = ty + jy, mx = ox + dx * R * .22, my = oy + dy * R * .22;
+    const tracer = mg ? k % 3 === 0 : true, smokey = mg ? k % 4 === 1 : true, dusty = mg ? k % 2 === 0 : true;   // ~20 rounds a second: not every one needs its own smoke and dust
+    // gun smoke: a soft grey wisp that drifts up and away and thins out
+    if (age < SMOKE && smokey) {
+      const u = age / SMOKE, dr = hash01(it.id, k * 29 + 5) - .5, sz = R * (.3 + .85 * u);
+      ctx.globalAlpha = a * .32 * (1 - u) * (1 - u); sprite(ctx, 'smoke', u * FXM.smoke.n * .99, mx + dx * R * (.4 + .3 * u) + dr * R * .6 * u, my + dy * R * (.4 + .3 * u) - R * .65 * u * flat, sz, sz);
+    }
+    if (age < FL) {   // muzzle flash: light on the ground, a flame cone along the shot, a star of sparks, the flash sprite
+      const f = 1 - age / FL, fl = .85 + .3 * hash01(it.id, k * 31 + 1), gr0 = R * 1.25 * fl;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = a * .38 * f; ctx.drawImage(gunSpr('glow'), mx - gr0, my - gr0 * flat, gr0 * 2, gr0 * 2 * flat);   // light on the ground
+      const cl = R * (.75 + .35 * hash01(it.id, k * 37 + 2)) * fl, cw = R * .2;   // flame cone along the shot
+      ctx.save(); ctx.translate(mx, my); ctx.rotate(rot); ctx.globalAlpha = a * f; ctx.drawImage(gunSpr('cone'), 0, -cw * 1.6, cl, cw * 3.2);
+      ctx.rotate(hash01(it.id, k * 41 + 9) * Math.PI); const st = R * .45 * fl; ctx.globalAlpha = a * f * .55; ctx.drawImage(gunSpr('star'), -st / 2, -st / 2, st, st);   // a small star of sparks, new angle each shot
+      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = a * f; sprite(ctx, 'muzzle', k + i, mx + dx * R * .32, my + dy * R * .32, R * .95, R * .48, rot);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * .8 * f; sprite(ctx, 'flash', k, mx, my, R * .42, R * .42);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (age < travel && tracer) {   // tracer (WW2 red-orange): a wide soft glow and a hot core
+      const u = age / travel, hx = lerp(mx, ex, u), hy = lerp(my, ey, u), tl = Math.min(R * 1.25, Ln * .3), lw = Math.max(2, 3.4 * q * GUN_SCALE), hh = lw * 6;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a; ctx.save(); ctx.translate(hx, hy); ctx.rotate(rot); ctx.drawImage(gunSpr('tracer'), -tl * 1.07, -hh / 2, tl * 1.14, hh); ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (age >= travel && age < keep) {   // where it lands: a spark, earth thrown up, then a puff of dust
+      if (!dusty && age - travel >= .06) continue;
+      const ia = age - travel, u = ia / (keep - travel), sz = R * (.42 + .62 * u);
+      if (ia < .06) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * .85 * (1 - ia / .06); sprite(ctx, 'flash', k + 3, ex, ey, R * .38, R * .38); ctx.globalCompositeOperation = 'source-over'; }
+      if (dusty && ia < .32) {   // a few clods of earth flying up and falling back
+        const fu = ia / .32; ctx.fillStyle = '#6b5236'; ctx.globalAlpha = a * (1 - fu) * .9;
+        for (let p = 0; p < 5; p++) { const an = -Math.PI / 2 + (hash01(it.id, k * 53 + p) - .5) * 1.9, vv = R * (.35 + .55 * hash01(it.id, k * 59 + p)), px_ = ex + Math.cos(an) * vv * fu, py_ = ey + (Math.sin(an) * vv * fu + R * .9 * fu * fu) * flat, rr = Math.max(.8, R * .03); ctx.beginPath(); ctx.arc(px_, py_, rr, 0, 7); ctx.fill(); }
       }
-      if (age < travel && (!mg || k % 2 === 0)) {   // tracer
-        const u = age / travel, hx = lerp(mx, ex, u), hy = lerp(my, ey, u), tl = Math.min(R * .9, Ln * .25), sx_ = hx - dx * tl, sy_ = hy - dy * tl;
-        const gr = ctx.createLinearGradient(sx_, sy_, hx, hy); gr.addColorStop(0, 'rgba(255,200,90,0)'); gr.addColorStop(1, 'rgba(255,236,170,1)');
-        ctx.globalAlpha = a; ctx.strokeStyle = gr; ctx.lineWidth = Math.max(1.6, 2.8 * q); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx_, sy_); ctx.lineTo(hx, hy); ctx.stroke();
-      } else if (age >= travel && age < keep) {   // dust where it lands
-        const u = (age - travel) / (keep - travel), sz = R * (.35 + .5 * u);
-        ctx.globalAlpha = a * .75 * (1 - u); sprite(ctx, 'puff', u * FXM.puff.n, ex, ey - sz * .25, sz, sz);
-      }
+      if (dusty) { ctx.globalAlpha = a * .8 * (1 - u) * (1 - u * .3); dirtSprite(ctx, u * FXM.puff.n, ex, ey - sz * .28 * flat, sz, sz * (.75 + .25 * flat)); }
     }
   }
   ctx.restore(); return box;
@@ -1870,7 +1923,7 @@ function loadFxSounds() {
   if (fxDecoding) return fxDecoding;
   fxDecoding = (async () => {
     let ctx; try { ctx = new OfflineAudioContext(1, 1, 48000); } catch (e) { return; }   // 48 kHz = the export rate, so no resampling later
-    for (const k of ['exp_near', 'exp_far', 'fire_loop', 'mg', 'rifle']) {
+    for (const k of ['exp_near', 'exp_far', 'fire_loop', 'mg', 'rifle', 'mg_far', 'rifle_far']) {
       const d = window.__FX?.['snd_' + k]; if (!d) continue;
       try { const bin = atob(d.slice(d.indexOf(',') + 1)), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); FXBUF.set(k, await ctx.decodeAudioData(u8.buffer)); } catch (e) { }
     }
@@ -1959,6 +2012,7 @@ function applyScale(d, it, x, y, e) {
 function drawEditorOverlay(pr) {
   const it = selItem(); const c = cx; const s = 1 / kScale;
   c.save();
+  if (mode === 'shooter') for (const h of hits) { const a = item(h.id); if (a?.type !== 'army' || !h.box) continue; const b = h.box, r = Math.max(b[2], b[3]) / 2 + 10 * s; c.save(); c.setLineDash([6 * s, 4 * s]); c.strokeStyle = '#9a8eff'; c.lineWidth = 2.5 * s; c.beginPath(); c.arc(b[0] + b[2] / 2, b[1] + b[3] / 2, r, 0, 7); c.stroke(); c.restore(); }
   if (it) {
     const h = hits.find(x => x.id === it.id), sb = selBox(it, pr), u = cssU();
     c.setLineDash([8 * s, 6 * s]); c.strokeStyle = '#fff'; c.lineWidth = 2 * s;
@@ -2089,6 +2143,7 @@ function refreshAll() { basesDirty = true; geoVer++; if (mode === 'border') bsel
 const HINTS = {
   select: 'Haritayı sürükleyerek gezin, tekerlekle yakınlaş. Bir öğeye tıklayınca seçilir; noktalarını ve yazıları sürükleyebilirsin.',
   pick: 'Haritada ülkelere tıkla: tıkladığın ülke bu katmana eklenir, tekrar tıklarsan çıkarılır.',
+  shooter: 'Ateş edecek ordunun bayrağına haritada tıkla (ordular kesik çizgiyle işaretli). Boş bir yere tıklarsan ateş o noktadan çıkar.',
   area: 'Alanın köşelerine sırayla tıkla. Bitirmek için çift tıkla ya da Enter’a bas.',
   arrow: 'Okun başladığı yerden başla, yol boyunca tıkla, ucunda çift tıkla.',
   line: 'Çizginin noktalarına sırayla tıkla, son noktada çift tıkla.',
@@ -2267,6 +2322,7 @@ cv.addEventListener('pointerup', e => {
     const it = selItem(); const n = countryAt(ll[0], ll[1]);
     if (it && it.type === 'region' && n) { const i = it.countries.indexOf(n); if (i >= 0) it.countries.splice(i, 1); else it.countries.push(n); if (it.countries.length === 1 && /^(Ülke boyama|Country fill)/.test(it.name)) it.name = trName(n); changed(true); commit(); buildProps(); }
   }
+  else if (mode === 'shooter') pickShooter(x, y, ll);
   else if (mode === 'area' || mode === 'arrow' || mode === 'line') { draft.push(ll); dirty = true; }
   else if (mode === 'extend') { const it = selItem(); if (it?.points) { editPoints(it, true).push(ll); changed(); } }
   else if (mode === 'label') { setMode('select'); const n = countryAt(ll[0], ll[1]); newItem('label', { lon: ll[0], lat: ll[1], text: n ? trName(n) : i18nT('Yeni yazı'), name: n ? trName(n) : i18nT('Harita yazısı') }); setTimeout(() => $('#props [data-k="text"]')?.select(), 30); }
@@ -2389,9 +2445,13 @@ function soundSegs() {
       const buf = fxSound(it.dist === 'far' ? 'exp_far' : 'exp_near'); if (!buf) continue;
       const bl = blasts(it), k = 1 / Math.sqrt(Math.max(1, bl.filter(b => b.c === 0).length));
       for (const b of bl) S.push({ buf, t0: b.t0, from: b.t0, to: Math.min(P.duration, b.t0 + buf.duration), g: t => vol(t) * k * (b.i ? .75 : 1) });
+    } else if (it.kind === 'gunfire') {
+      const w = it.weapon === 'rifle' ? 'rifle' : 'mg', buf = (it.dist === 'far' && fxSound(w + '_far')) || fxSound(w); if (!buf) continue;
+      const Ls = gunLayers(it), gk = Math.min(1.6, .75 + .25 * Math.sqrt(nz(it.amount, 1))) / Math.sqrt(Ls.length);
+      for (const Ly of Ls) S.push({ buf, rate: Ly.r, pan: Ly.pan, t0: it.start - Ly.ph * buf.duration / Ly.r, from: it.start, to: it.end, loop: true, g: t => vol(t) * vis(it, t) * clamp((t - it.start) / .06) * clamp((it.end - t) / .06) * gk });
     } else {
-      const buf = fxSound(it.kind === 'fire' ? 'fire_loop' : it.weapon === 'rifle' ? 'rifle' : 'mg'); if (!buf) continue;
-      const ph = hash01(it.id, 5) * buf.duration;   // the same offset gunShots() uses
+      const buf = fxSound('fire_loop'); if (!buf) continue;
+      const ph = hash01(it.id, 5) * buf.duration;
       S.push({ buf, t0: it.start - ph, from: it.start, to: it.end, loop: true, g: t => vol(t) * vis(it, t) * clamp((t - it.start) / .06) * clamp((it.end - t) / .06) * (it.kind === 'gunfire' ? Math.min(1.6, .75 + .25 * Math.sqrt(nz(it.amount, 1))) : 1) });
     }
   }
@@ -2406,9 +2466,10 @@ function scheduleAudio(ctx, dest, from, t0) {
     if (f.in > 0 && from < f.in) mg.gain.linearRampToValueAtTime(vfadeAt(Math.min(f.in, P.duration - f.out)), at(Math.min(f.in, Math.max(from, P.duration - f.out))));
     if (f.out > 0) { const fs = Math.max(from, P.duration - f.out); mg.gain.setValueAtTime(vfadeAt(fs), at(fs)); mg.gain.linearRampToValueAtTime(0, at(P.duration)); } }
   for (const s of segs) {
-    const s0 = Math.max(s.from, from), D = s.buf.duration; let off = s0 - s.t0, len = s.to - s0; if (len <= .01) continue;
-    if (s.loop) off = ((off % D) + D) % D; else { if (off >= D) continue; len = Math.min(len, D - off); }
-    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = s.buf; src.loop = !!s.loop; src.connect(g).connect(mg);
+    const s0 = Math.max(s.from, from), D = s.buf.duration, rate = s.rate || 1; let off = (s0 - s.t0) * rate, len = s.to - s0; if (len <= .01) continue;
+    if (s.loop) off = ((off % D) + D) % D; else { if (off >= D) continue; len = Math.min(len, (D - off) / rate); }
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = s.buf; src.loop = !!s.loop; src.playbackRate.value = rate; src.connect(g);
+    if (s.pan && ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = s.pan; g.connect(pn).connect(mg); } else g.connect(mg);
     try { g.gain.setValueCurveAtTime(gtab(s, s0, s0 + len), Math.max(at(s0), ctx.currentTime), len); } catch (e) { g.gain.value = s.g(s0); }
     if (s.loop) { src.start(at(s0), off); src.stop(at(s0 + len)); } else src.start(at(s0), off, len);
     nodes.push(src);
@@ -2773,7 +2834,7 @@ function updSelMarks() {
   for (const d of tl.querySelectorAll('.dia')) d.classList.toggle('sel', +d.dataset.kf === selCam);
   tl.querySelector('.tr.cam')?.classList.toggle('sel', selCam >= 0); updTools();
 }
-function select(id) { sel = id; msel = id ? new Set([id]) : new Set(); selCam = -1; if (mode === 'pick' && (!selItem() || selItem().type !== 'region')) setMode('select'); updSelMarks(); buildProps(); dirty = true; }
+function select(id) { sel = id; msel = id ? new Set([id]) : new Set(); selCam = -1; if (mode === 'pick' && (!selItem() || selItem().type !== 'region')) setMode('select'); if (mode === 'shooter' && selItem()?.kind !== 'gunfire') setMode('select'); updSelMarks(); buildProps(); dirty = true; }
 function selectCam(i) { selCam = i; sel = null; msel = new Set(); if (P.camera[i]) seek(P.camera[i].t); updSelMarks(); buildProps(); }
 const F = (label, html) => `<label class="f"><span>${label}</span>${html}</label>`;
 const inp = (k, v, t = 'text', a = '') => `<input type="${t}" data-k="${k}" value="${esc(v)}" ${a}>`;
@@ -2920,15 +2981,21 @@ function buildProps() {
     if (k === 'fire') h += F('Alev sayısı', num('amount', it.amount ?? 3, 1, 'min="1" max="20"')) + F('Yayılma', num('spread', it.spread ?? 70, 1, 'min="0"')) + F('Duman', chk('smoke', it.smoke !== false));
     if (k === 'gunfire') {
       const ar = P.items.filter(i => i.type === 'army');
-      h += F('Ateş eden', opt('army', it.army && item(it.army) ? it.army : '', { '': 'Haritadaki nokta', ...Object.fromEntries(ar.map(x => [x.id, x.text || x.name])) })) + F('Silah', opt('weapon', it.weapon || 'mg', { mg: 'Makineli tüfek (tarama)', rifle: 'Tüfekler' }))
+      const ar0 = gunArmy(it);
+      const pickOn = mode === 'shooter';
+      // who fires: picked straight on the map (click an army's flag); a big button so it is easy to find
+      h += F('Ateş eden', `<div class="row" style="flex-wrap:nowrap;min-width:0"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${ar0 ? esc(ar0.text || ar0.name) : ''}">${ar0 ? '⚑ ' + esc(ar0.text || ar0.name) : 'Haritada bir nokta'}</span>${ar0 ? `<button data-act="unshoot" title="Ordudan ayır: ateş haritadaki sabit bir noktadan çıksın" style="flex:none">Ayır</button>` : ''}</div>`)
+        + `<button data-act="shooter" class="${pickOn ? 'on' : ar0 ? '' : 'pri'}" style="width:100%;margin:2px 0 6px;white-space:normal">${pickOn ? 'Haritada ateş edecek ordunun bayrağına tıkla… (Esc: vazgeç)' : ar0 ? '◎ Başka bir orduyu haritada seç' : '◎ Ateş edecek orduyu haritada seç'}</button>`
+        + (ar.length ? '' : `<p class="hint" style="margin-top:0">Haritada henüz ordu yok: önce Ekle › Ordu (bayrak) ile bir ordu koy, sonra buradan seç.</p>`)
+        + F('Silah', opt('weapon', it.weapon || 'mg', { mg: 'Makineli tüfek (tarama)', rifle: 'Tüfekler' }))
         + (gunArmy(it) ? F('Ateş yönü', `<div class="row" style="flex-wrap:nowrap">${rng('anim.aim', Math.round(nz(animAt(it, T).aim, 90)), 0, 359, 1)}<span id="aimLbl" style="min-width:64px;text-align:right">${aimName(nz(animAt(it, T).aim, 90))}</span></div>`) + F('Menzil (km)', num('anim.rng', Math.round(nz(animAt(it, T).rng, 60)), 1, 'min="1"')) : '')
         + F('Atıcı sayısı', num('amount', it.amount ?? 1, 1, 'min="1" max="10"')) + F('Yayılma', num('spread', it.spread ?? 70, 1, 'min="0"'))
         + (gunArmy(it) ? `<p class="hint">Ateş bu ordunun bayrağından çıkar; ordu yürüdükçe ateş de yönüyle birlikte onunla gider. Yönü kaydırıcıyla ya da haritadaki artı işaretini sürükleyerek seç. Yöne zaman karesi koyup başka bir anda değiştirirsen ateş o yönler arasında <b>tarar</b>.</p>`
-          : `<p class="hint"><b>Hedef:</b> haritadaki artı işaretini sürükle. Hedefe zaman karesi koyup başka bir anda başka yere sürüklersen ateş oradan oraya <b>tarar</b>. “Ateş eden”den bir ordu seçersen ateş o ordudan çıkar ve onunla hareket eder.</p>`)
+          : `<p class="hint"><b>Hedef:</b> haritadaki artı işaretini sürükle. Hedefe zaman karesi koyup başka bir anda başka yere sürüklersen ateş oradan oraya <b>tarar</b>. Yukarıdaki tuşla bir ordu seçersen ateş o ordudan çıkar ve onunla hareket eder.</p>`)
         + `<p class="hint" style="opacity:.8">Her namlu alevi ve mermi izi, sesteki atışla aynı anda çıkar.</p>`;
     }
     h += F('Boyut', num('size', it.size ?? FXSIZE[k], 1));
-    h += `<h3 style="margin-top:16px">Ses</h3>` + F('Ses', chk('sound', it.sound !== false)) + (k === 'explosion' ? F('Ses türü', opt('dist', it.dist || 'near', { near: 'Yakın, güçlü', far: 'Uzaktan, boğuk' })) : '')
+    h += `<h3 style="margin-top:16px">Ses</h3>` + F('Ses', chk('sound', it.sound !== false)) + (k === 'explosion' || k === 'gunfire' ? F('Ses türü', opt('dist', it.dist || 'near', { near: 'Yakın, güçlü', far: 'Uzaktan, boğuk' })) : '')
       + `<p class="hint">Sesin düzeyi aşağıda Dönüşüm’deki <b>Ses (%)</b>. Kare ekleyip başka bir anda değiştirirsen ses zamanla artar ya da azalır.</p>`
       + `<p class="hint" style="opacity:.8">Görüntüler ve sesler OpenGameArt.org’dan, CC0 (serbest, ücretsiz, kaynak göstermek gerekmez).</p>`;
   }
@@ -2984,18 +3051,30 @@ $('#props').addEventListener('input', e => {
   }
   if (el.type === 'color' || (el.type === 'text' && /^#[0-9a-f]{6}$/i.test(v) && /color|accent/.test(k))) { const twin = [...$('#props').querySelectorAll(`[data-k="${k}"]`)].find(x => x !== el); if (twin) twin.value = v; }
   if (el.type === 'text' && /color|accent/.test(k) && !/^#[0-9a-f]{6}$/i.test(v)) return;
-  if (it.type === 'fx' && k === 'army') {
-    const pp = animAt(it, T), tg = gunTarget(it, pp, T), from = fxFrom(it, pp, T);
-    if (v && item(v)) { it.army = v; const [an, r] = aimTo(it, T, tg); it.aim = an; it.rng = r; if (it.keys) for (const q of it.keys) { q.aim = an; q.rng = r; } }
-    else { it.army = ''; it.lon = r2(from[0]); it.lat = r2(from[1]); it.tlon = r2(tg[0]); it.tlat = r2(tg[1]); if (it.keys) for (const q of it.keys) { q.lon = it.lon; q.lat = it.lat; q.tlon = it.tlon; q.tlat = it.tlat; } }
-    changed(true); buildProps(); return;
-  }
-  if (it.type === 'fx' && k === 'kind') { if (Object.values(FXKINDS).includes(it.name) || it.name === 'Patlama') it.name = FXKINDS[v]; it.size = FXSIZE[v]; if (v === 'fire' && (it.amount ?? 1) < 2) it.amount = 3; if (v !== 'fire' && it.amount > 12) it.amount = 1; if (it.end - it.start < 4 && v !== 'explosion') it.end = Math.min(P.duration, r2(it.start + 8)); }
+  if (it.type === 'fx' && k === 'army') { setShooter(it, v); changed(true); buildProps(); return; }
+  if (it.type === 'fx' && k === 'kind') { if (Object.values(FXKINDS).some(n => n === it.name || i18nT(n) === it.name) || it.name === 'Patlama' || it.name === i18nT('Patlama')) it.name = i18nT(FXKINDS[v]);
+    if (v === 'gunfire' && Math.hypot(nz(it.tlon, 0) - it.lon, nz(it.tlat, 0) - it.lat) > 3) { it.tlon = r2(it.lon + .6); it.tlat = it.lat; if (it.keys) for (const q of it.keys) { q.tlon = r2(nz(q.lon, it.lon) + .6); q.tlat = nz(q.lat, it.lat); } }   /* aim a little to the east, not at a far-away default */
+    it.size = FXSIZE[v]; if (v === 'fire' && (it.amount ?? 1) < 2) it.amount = 3; if (v !== 'fire' && it.amount > 12) it.amount = 1; if (it.end - it.start < 4 && v !== 'explosion') it.end = Math.min(P.duration, r2(it.start + 8)); }
   if (k === 'start') v = clamp(v, 0, it.end - .05); if (k === 'end') v = clamp(v, it.start + .05, P.duration);
   setPath(it, k, v); changed(['name', 'start', 'end'].includes(k) || (it.type === 'fx' && k === 'kind'));
+  if (it.type === 'fx' && k === 'kind' && v === 'gunfire' && !gunArmy(it) && P.items.some(i => i.type === 'army')) { setMode('shooter'); $('#tip').textContent = 'Ateş edecek ordunun bayrağına haritada tıkla (ya da Esc ile bu adımı atla).'; }
   if (['style', 'anchor', 'kind', 'anim', 'flag', 'elev'].includes(k)) buildProps();
   if (it.type === 'fx' && playing && ['kind', 'sound', 'dist', 'weapon', 'amount', 'repeat', 'start', 'end'].includes(k)) startAudio();
 });
+// who fires: an army (the fire leaves from its flag and moves with it, keeping the same target) or a point on the map
+function setShooter(it, id, ll) {
+  const pp = animAt(it, T), tg = gunTarget(it, pp, T), from = fxFrom(it, pp, T);
+  if (id && item(id)?.type === 'army') { it.army = id; let [an, r] = aimTo(it, T, tg); if (r > 250) { an = 90; r = 50; } it.aim = an; it.rng = r; if (it.keys) for (const q of it.keys) { q.aim = an; q.rng = r; } }
+  else { const p = ll || from; it.army = ''; it.lon = r2(p[0]); it.lat = r2(p[1]); it.tlon = r2(tg[0]); it.tlat = r2(tg[1]); if (it.keys) for (const q of it.keys) { q.lon = it.lon; q.lat = it.lat; q.tlon = it.tlon; q.tlat = it.tlat; } }
+}
+// map click while choosing the shooter
+function pickShooter(x, y, ll) {
+  const it = selItem(); if (!it || it.type !== 'fx' || it.kind !== 'gunfire') { setMode('select'); return; }
+  let ar = null;
+  for (let i = hits.length - 1; i >= 0 && !ar; i--) { const h = hits[i], a = item(h.id); if (!a || a.type !== 'army' || !h.box) continue; const b = h.box; if (x >= b[0] - 10 && x <= b[0] + b[2] + 10 && y >= b[1] - 10 && y <= b[1] + b[3] + 10) ar = a; }
+  setShooter(it, ar ? ar.id : '', ll); setMode('select'); changed(true); commit(); buildProps();
+  $('#tip').textContent = ar ? `Ateş artık “${ar.text || ar.name}” ordusundan çıkıyor.` : 'Ateş artık haritada tıkladığın noktadan çıkıyor.';
+}
 // country search box: a pick from the list adds at once; typed names are added with Enter (or when leaving the box)
 function addCountryFrom(el, quiet) {
   const it = selItem(); if (!it || it.type !== 'region') return;
@@ -3025,6 +3104,8 @@ $('#props').addEventListener('click', e => {
     armyfire: () => { if (it.type !== 'army') return; loadFxSounds(); const a = animAt(it, T); newItem('fx', { kind: 'gunfire', name: 'Ateş: ' + (it.text || it.name), army: it.id, lon: a.lon, lat: a.lat, tlon: r2(a.lon + .6), tlat: a.lat, aim: 90, rng: 50, size: 90, amount: 2, start: r2(T), fadeIn: 0, fadeOut: .2, end: Math.min(P.duration, r2(T + 5)) }); },
     rmc: () => { it.countries = it.countries.filter(n => n !== b.dataset.n); },
     pick: () => setMode(mode === 'pick' ? 'select' : 'pick'),
+    shooter: () => setMode(mode === 'shooter' ? 'select' : 'shooter'),
+    unshoot: () => { if (it.type !== 'fx' || it.kind !== 'gunfire' || !gunArmy(it)) return; setShooter(it, '', fxFrom(it, animAt(it, T), T)); changed(true); commit(); $('#tip').textContent = 'Ateş artık haritadaki sabit bir noktadan çıkıyor.'; },
     autolabel: () => { const fs = it.countries.flatMap(n => base().byName.get(n) || []); if (!fs.length) return; let best = fs[0], ba = 0; for (const f of fs) { const ar = d3.geoArea(f); if (ar > ba) { ba = ar; best = f; } } const c = d3.geoCentroid(best); newItem('label', { text: trName(it.countries[0]).toLocaleUpperCase('tr'), lon: r2(c[0]), lat: r2(c[1]), style: 'region', size: 44, opacity: .6, name: trName(it.countries[0]) + ' yazısı', start: it.start, end: it.end }); },
     extend: () => setMode(mode === 'extend' ? 'select' : 'extend'),
     poplast: () => { const ep = editPoints(it, true); if (ep.length > (it.type === 'area' ? 3 : 2)) ep.pop(); },
@@ -3053,7 +3134,7 @@ $('#props').addEventListener('click', e => {
   };
   if (isAudio(it) && !['here', 'split', 'dup', 'del', 'dur', 'copy', 'vk', 'vkprev', 'vknext'].includes(a)) return;
   if (['vk', 'vkprev', 'vknext'].includes(a)) { acts[a]?.(); if (a === 'vk') { changed(true); commit(); if (playing) startAudio(); } buildProps(); return; }
-  acts[a]?.(); if (['pick', 'extend', 'img', 'flagimg', 'kf', 'kfprev', 'kfnext', 'dup', 'del', 'autolabel', 'split', 'copy'].includes(a)) { buildProps(); return; }
+  acts[a]?.(); if (['pick', 'shooter', 'unshoot', 'extend', 'img', 'flagimg', 'kf', 'kfprev', 'kfnext', 'dup', 'del', 'autolabel', 'split', 'copy'].includes(a)) { buildProps(); return; }
   if (a === 'here' || a === 'dur') fitDuration();
   changed(true); commit(); buildProps();
 });
@@ -3314,7 +3395,8 @@ function mixAudio(t0, n, sr) {
     const i0 = Math.max(0, Math.ceil((a - t0) * sr - 1e-7)), i1 = Math.min(n, Math.ceil((b - t0) * sr - 1e-7));
     // a few milliseconds of fade where a sound is cut in the middle, so the cut does not click
     const fin = s.loop || (s.from - s.t0) > 1e-3, fout = s.loop || s.to < s.t0 + L / bsr - 1e-3;
-    const p0 = (t0 - s.t0) * bsr, step = bsr / sr, same = bsr === sr;
+    const rate = s.rate || 1, p0 = (t0 - s.t0) * bsr * rate, step = bsr * rate / sr, same = bsr === sr && rate === 1;
+    const pan = s.pan || 0, gl = Math.cos((pan + 1) * Math.PI / 4) * Math.SQRT2, gr = Math.sin((pan + 1) * Math.PI / 4) * Math.SQRT2;   // equal-power pan, centre = 1 / 1
     for (let i = i0; i < i1; i++) {
       // same rate (the usual case): copy samples 1:1, no interpolation, so nothing is softened; otherwise interpolate
       let pos = p0 + i * step; if (same || Math.abs(pos - Math.round(pos)) < 1e-6) pos = Math.round(pos);
@@ -3326,7 +3408,7 @@ function mixAudio(t0, n, sr) {
       let g = tab[j] + (tab[j + 1] - tab[j]) * (u - j);
       if (fin && t - s.from < EDGE) g *= clamp((t - s.from) / EDGE);
       if (fout && s.to - t < EDGE) g *= clamp((s.to - t) / EDGE);
-      out[i] += (c0[k] + (c0[k2] - c0[k]) * f) * g; out[n + i] += (c1[k] + (c1[k2] - c1[k]) * f) * g;
+      out[i] += (c0[k] + (c0[k2] - c0[k]) * f) * g * gl; out[n + i] += (c1[k] + (c1[k2] - c1[k]) * f) * g * gr;
     }
   }
   if (P.vfade.in > 0 || P.vfade.out > 0) for (let i = 0; i < n; i++) { const g = vfadeAt(t0 + i / sr); out[i] *= g; out[n + i] *= g; }
