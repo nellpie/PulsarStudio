@@ -20,6 +20,7 @@ Paint countries, draw arrows and front lines, place commanders, armies and warsh
 - **Map layers:** country fills, free-drawn areas, animated arrows, front lines, city and region labels, flashes and markers
 - **Historical basemaps:** present-day borders, **1914** and **1910** world maps, with an editable border tool
 - **Characters & units:** commander portraits with flag badges, army tokens, 3D warships that turn and leave a wake
+- **Gunfire:** WW2-style machine-gun bursts and rifle volleys, muzzle flashes and tracers in sync with the sound; pick the firing army straight on the map
 - **Effects:** snow, blizzard, rain, explosions, fire, gunfire with synced sound, physical relief map, drifting clouds
 - **Sharp terrain close up:** when you zoom in, mountains are sharpened with real elevation data (needs internet; without it the map looks as before)
 - **Timeline like a video editor:** layers, drag & trim clips, fades, keyframes for position, scale, opacity and shapes (e.g. an advancing front)
@@ -81,6 +82,7 @@ Images and sounds are embedded in the `data/*.js` files on purpose. This way the
 
 - Close-up terrain detail: [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) (Mapzen / Tilezen: SRTM, GMTED, ETOPO1 and other public elevation data)
 - Effect images and sounds: [OpenGameArt.org](https://opengameart.org) (CC0)
+- Machine-gun sound: real recorded full-auto 7.62 mm bursts (near and mid distance) from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) (CC0)
 - Snow footage: [Videezy.com](https://www.videezy.com). If you use the snow effect, add *"Snow footage: Videezy.com"* to your video description.
 - Libraries: [d3](https://d3js.org), [topojson-client](https://github.com/topojson/topojson-client), [mp4-muxer](https://github.com/Vanilagy/mp4-muxer)
 
