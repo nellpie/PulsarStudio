@@ -252,19 +252,61 @@ function resamplePts(pts, n, closed) {
   return out;
 }
 const sArea = pts => { let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return a; };
+// points along a polyline / ring at the given fractions (0..1) of its length. On a ring (an area) a point between two
+// corners is put on the great-circle arc between them, which is how the map draws an area's edge, so it lies exactly on it.
+function ptsAtFr(pts, fr, closed) {
+  const gi = [];
+  const Q = closed ? [...pts, pts[0]] : pts, cum = [0];
+  for (let i = 1; i < Q.length; i++) cum.push(cum[i - 1] + Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]));
+  const L = cum[cum.length - 1] || 1; let i = 0;
+  return fr.map(f => {
+    const d = f * L; while (i < Q.length - 2 && cum[i + 1] < d) i++; const s = cum[i + 1] - cum[i], u = s ? clamp((d - cum[i]) / s, 0, 1) : 0;
+    if (u <= 0) return Q[i].slice(); if (u >= 1) return Q[i + 1].slice();
+    if (closed) return (gi[i] || (gi[i] = d3.geoInterpolate(Q[i], Q[i + 1])))(u);
+    return [lerp(Q[i][0], Q[i + 1][0], u), lerp(Q[i][1], Q[i + 1][1], u)];
+  });
+}
+// where each corner sits along the outline (0..1)
+function cornerFr(pts, closed) {
+  const Q = closed ? [...pts, pts[0]] : pts, out = [0]; let L = 0;
+  for (let i = 1; i < Q.length; i++) { L += Math.hypot(Q[i][0] - Q[i - 1][0], Q[i][1] - Q[i - 1][1]); out.push(L); }
+  return out.slice(0, closed ? -1 : undefined).map(d => d / (L || 1));
+}
+// Two shapes with different point counts are matched by sampling both at the same places along their outlines. Every
+// corner of both shapes is one of those places, so the in-between shape starts exactly as the first shape and ends exactly
+// as the second (no tiny jump of the border when a key is reached).
+const morphCache = new Map();   // keyed by the points themselves (they can be edited in place)
+function morphPair(A, B, closed) {
+  const key = (closed ? 'c' : 'o') + A.join(';') + '|' + B.join(';'); let r = morphCache.get(key); if (r) return r;
+  let B2 = B;
+  if (closed) {
+    // turn B so its start and direction line up with A (as before: the best offset of evenly spaced points)
+    const n = Math.max(A.length, B.length, 48), a = resamplePts(A, n, true); let b = resamplePts(B, n, true), rev = false;
+    if (Math.sign(sArea(a)) !== Math.sign(sArea(b))) { b.reverse(); rev = true; }
+    let best = 0, bd = Infinity; for (let o = 0; o < n; o++) { let d = 0; for (let i = 0; i < n; i += 3) { const q = b[(i + o) % n]; d += Math.hypot(a[i][0] - q[0], a[i][1] - q[1]); } if (d < bd) { bd = d; best = o; } }
+    const R = rev ? [...B].reverse() : B, f0 = best / n, cf = cornerFr(R, true), start = ptsAtFr(R, [f0], true)[0];
+    // re-walk B from that start point: the start, then its corners in order after it
+    const order = cf.map((f, i) => [((f - f0) % 1 + 1) % 1, i]).sort((x, y) => x[0] - y[0]);
+    B2 = [start, ...order.filter(([f]) => f > 1e-9).map(([, i]) => R[i])];
+  }
+  const fr = [...new Set([...cornerFr(A, closed), ...cornerFr(B2, closed)].map(f => Math.round(f * 1e6) / 1e6))];
+  const n = Math.max(A.length, B.length, 48); for (let k = 0; k < n; k++) fr.push(Math.round((closed ? k / n : k / (n - 1)) * 1e6) / 1e6);
+  const F = [...new Set(fr)].filter(f => f >= 0 && f <= 1 && !(closed && f >= 1)).sort((x, y) => x - y);
+  r = { a: ptsAtFr(A, F, closed), b: ptsAtFr(B2, F, closed) }; if (morphCache.size > 64) morphCache.clear(); morphCache.set(key, r); return r;
+}
 function morph(A, B, u, closed) {
   if (A.length === B.length) return A.map((p, i) => [lerp(p[0], B[i][0], u), lerp(p[1], B[i][1], u)]);
-  const n = Math.max(A.length, B.length, 48), a = resamplePts(A, n, closed); let b = resamplePts(B, n, closed);
-  if (closed) {
-    if (Math.sign(sArea(a)) !== Math.sign(sArea(b))) b.reverse();
-    let best = 0, bd = Infinity; for (let o = 0; o < n; o++) { let d = 0; for (let i = 0; i < n; i += 3) { const q = b[(i + o) % n]; d += Math.hypot(a[i][0] - q[0], a[i][1] - q[1]); } if (d < bd) { bd = d; best = o; } }
-    b = b.map((_, i) => b[(i + best) % n]);
-  }
+  const { a, b } = morphPair(A, B, closed);
   return a.map((p, i) => [lerp(p[0], b[i][0], u), lerp(p[1], b[i][1], u)]);
 }
-function shapeAt(it, t) {
+function shapeAt(it, t, draw) {
   const S = it.shapes; if (!S || !S.length) return it.points;
-  if (t <= S[0].t) return S[0].points; if (t >= S[S.length - 1].t) return S[S.length - 1].points;
+  // for drawing, before the first / after the last key the shape keeps the exact outline the morph ended on (same points),
+  // so the border doesn't twitch by a hair when the animation stops (two keys with different point counts are drawn
+  // through extra points while they morph). Editing always gets the key's own points.
+  const n = S.length, cl = it.type === 'area';
+  if (t <= S[0].t) return draw && n > 1 && S[0].points.length !== S[1].points.length ? morphPair(S[0].points, S[1].points, cl).a : S[0].points;
+  if (t >= S[n - 1].t) return draw && n > 1 && S[n - 2].points.length !== S[n - 1].points.length ? morphPair(S[n - 2].points, S[n - 1].points, cl).b : S[n - 1].points;
   let i = 0; while (t > S[i + 1].t) i++;
   const a = S[i], b = S[i + 1], u = (t - a.t) / ((b.t - a.t) || 1);
   return morph(a.points, b.points, it.shapeEase === 'linear' ? u : ease(u), it.type === 'area');
@@ -971,7 +1013,7 @@ function renderGround(ctx, w, h, t, o, v, pr) {
     if (it.type === 'region') {
       const rk = 'r:' + (it.countries || []).join('|'); path = C.paths.get(rk);
       if (!path) { path = new Path2D(); for (const n of it.countries || []) for (const f of bmR.byName.get(n) || []) if (inView(f.bounds, C.vb)) path.addPath(fpath(C, f)); C.paths.set(rk, path); }
-    } else { const sp = shapeAt(it, t); if (!sp || sp.length < 3) return null; path = C.gp(polyGeo(sp)); }
+    } else { const sp = shapeAt(it, t, true); if (!sp || sp.length < 3) return null; path = C.gp(polyGeo(sp)); }
     fillPaths.set(it.id, path); return path;
   };
   if (ed) for (const [it] of fills) { if (tLocked(it)) continue; const p = pathOf(it); if (p) hits.push({ id: it.id, path: p }); }
@@ -1404,7 +1446,7 @@ function drawOverlays(ctx, w, h, t, o, th, ed, pr, G) {
 function drawPath(ctx, pr, it, t, o, ed, conv) {
   const a = vis(it, t), full = o.full === it.id;
   if (a <= 0 && !full && (!ed || it.id !== sel)) return null;
-  const src = it.type === 'line' ? shapeAt(it, t) : it.points; if (!src || src.length < 2) return null;
+  const src = it.type === 'line' ? shapeAt(it, t, true) : it.points; if (!src || src.length < 2) return null;
   const S = src.map(p => pr(p)); const pts = it.smooth === false || it.type === 'line' && !it.smooth ? S : catmull(S);
   if (ed && !tLocked(it)) hits.push({ id: it.id, poly: conv ? pts.map(conv) : pts });
   if (a <= 0 && !full) return null;
@@ -2650,8 +2692,10 @@ $('#tl').addEventListener('pointerdown', e => {
     const wasSel = msel.has(id) && msel.size > 1;
     if (!msel.has(id)) { msel = new Set([id]); } sel = id; selCam = -1;
     const h = e.target.closest('.h'), fk = e.target.closest('.fk'), kind = fk ? (fk.classList.contains('l') ? 'fi' : 'fo') : h ? (h.classList.contains('l') ? 'l' : 'r') : 'm';
-    if (kind !== 'm') msel = new Set([id]);
-    const ids = kind === 'm' ? [...msel] : [id];
+    // edge handles of a clip inside a multi-selection trim every selected clip by the same amount; fade knobs stay per clip
+    const multiTrim = (kind === 'l' || kind === 'r') && wasSel;
+    if (kind !== 'm' && !multiTrim) msel = new Set([id]);
+    const ids = kind === 'm' || multiTrim ? [...msel] : [id];
     const orig = new Map(ids.map(x => { const q = anyClip(x); return [x, { start: q.start, end: q.end, offset: q.offset, shapes: kfOf(q).map(k => k.t) }]; }));
     const zs = new Set(ids.map(x => { const q = anyClip(x); return !q || isAudio(q) ? 'audio' : ZONE(q); }));
     tdrag = { kind, id, ids, orig, t0: tlx(e), y0: e.clientY, moved: false, wasSel, pts: snapPoints(new Set(ids)), zone: kind === 'm' && zs.size === 1 && !zs.has('audio') ? [...zs][0] : null };
@@ -2694,6 +2738,21 @@ $('#tl').addEventListener('pointermove', e => {
       tdrag.vt = tdrag.vert ? dropTarget(e, tdrag.zone, c) : null; showDrop(tdrag.vt);
       for (const x of tdrag.ids) { const b = $(`[data-bar="${x}"]`); if (b) { b.classList.toggle('vdrag', !!tdrag.vert); b.style.transform = tdrag.vert ? `translateY(${dy}px)` : ''; } }
     }
+  } else if ((tdrag.kind === 'l' || tdrag.kind === 'r') && tdrag.ids.length > 1) {
+    // all selected clips: the grabbed edge snaps, every clip's same edge moves by that amount, within what each clip allows
+    const L = tdrag.kind === 'l', qs = [...tdrag.orig].map(([x, q]) => [anyClip(x), q]).filter(([cc]) => cc);
+    let lo = -Infinity, hi = Infinity;
+    for (const [cc, q] of qs) {
+      if (L) { lo = Math.max(lo, (isAudio(cc) ? q.start - q.offset : 0) - q.start); hi = Math.min(hi, q.end - .1 - q.start); }
+      else { const m = isAudio(cc) && MEDIA.get(cc.media)?.buffer; lo = Math.max(lo, q.start + .1 - q.end); hi = Math.min(hi, (m ? q.start + (m.duration - q.offset) : MAXDUR) - q.end); }
+    }
+    const e0 = L ? o.start : o.end, s = snapTo(e0 + clamp(dt, lo, hi), tdrag.pts), d = clamp(s.v - e0, lo, hi);
+    for (const [cc, q] of qs) {
+      if (L) { cc.start = r2(q.start + d); if (isAudio(cc)) cc.offset = r2(Math.max(0, q.offset + d)); } else cc.end = r2(q.end + d);
+      moveBar(cc);
+    }
+    showSnap(s.hit && Math.abs(s.v - e0 - d) < 1e-6 ? s.hit : null);
+    tip(e, `${qs.length} katman · ${L ? 'başlangıç' : 'bitiş'} ${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} sn`);
   } else if (tdrag.kind === 'l') {
     const lo = isAudio(c) ? o.start - o.offset : 0;
     const s = snapTo(clamp(o.start + dt, lo, o.end - .1), tdrag.pts); c.start = r2(clamp(s.v, lo, o.end - .1));
@@ -2780,7 +2839,9 @@ function dupSel() {
 function copySel() { if (!msel.size) return; clipBoard = [...msel].map(anyClip).filter(Boolean).map(c => JSON.parse(JSON.stringify(c))); $('#tip').textContent = `${clipBoard.length} öğe kopyalandı. Oynatma çizgisine yapıştırmak için Ctrl+V.`; updTools(); }
 function paste() {
   if (!clipBoard?.length) return; const t0 = Math.min(...clipBoard.map(c => c.start)), d = T - t0, ids = [];
+  const ref = sel && item(sel);   // the layer open right now: pasted layers go on a new track just above it (not on the very top)
   for (const c0 of clipBoard) { const c = JSON.parse(JSON.stringify(c0)); c.id = uid(); c.start = r2(c.start + d); c.end = r2(c.end + d); kfOf(c).forEach(k => k.t = r2(k.t + d)); delete c.lane; if (!isAudio(c)) placeOnTop(c); (isAudio(c) ? P.audio : P.items).push(c); ids.push(c.id); }
+  if (ref && Number.isInteger(ref.track)) { const z = ZONE(ref), mine = ids.filter(x => { const c = item(x); return c && ZONE(c) === z; }); if (mine.length) moveClipsToTrack(mine, z, ref.track + 1, true); }
   msel = new Set(ids); sel = ids[0]; fitDuration(); changed(true); commit(); buildProps();
 }
 // insert (d>0) or remove (d<0) time at the playhead, shifting everything after it
@@ -2894,7 +2955,7 @@ function buildProps() {
     <p class="hint"><b>Animasyon:</b> bir öğe seç, oynatma çizgisini bir ana getir, ◇ Kare ekle (J). Başka bir anda konumunu, ölçeğini ya da opaklığını değiştir; aradaki zamanda kendiliğinden geçer.</p>
     ${clipBoard?.length ? `<button data-mact="paste" style="margin-top:8px">Oynatma çizgisine yapıştır (${clipBoard.length})</button>` : ''}
     <p class="hint"><b>Boyut:</b> seçili öğenin köşelerindeki beyaz kareleri çekerek orantılı büyüt/küçült. <b>Harita:</b> sürükle kaydır · tekerlek yakınlaştır · <b>sağ tıkla sürükle: yukarı/aşağı 3D eğim, sağa/sola döndür</b> · sağ üstteki pusula sıfırlar.</p>
-    <p class="hint"><b>Zaman çizelgesi:</b> öğeleri sürükleyerek taşı, kenarlarından tutup uzat ya da kısalt. Shift ile tıklayarak birden çok öğe seç. Ctrl + tekerlek yakınlaştırır.</p>
+    <p class="hint"><b>Zaman çizelgesi:</b> öğeleri sürükleyerek taşı, kenarlarından tutup uzat ya da kısalt. Shift ya da Ctrl ile tıklayarak birden çok öğe seç; seçililerden birinin kenarını çekince hepsi birlikte uzar ya da kısalır. Ctrl + tekerlek yakınlaştırır.</p>
     <p class="hint"><b>Kısayollar:</b> Boşluk oynat/durdur · S böl · Delete sil · Ctrl+C / Ctrl+V kopyala/yapıştır · Ctrl+D çoğalt · Ctrl+A hepsini seç · Ctrl+Z geri al · K kamera karesi · J şekil karesi · ← → bir kare · Shift+← → 1 sn · Home/End başa/sona</p>`;
     return;
   }
