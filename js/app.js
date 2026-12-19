@@ -847,6 +847,18 @@ function fillOne(D, C, it, a, path, anc) {
   if (soft) { D.save(); D.setTransform(1, 0, 0, 1, 0, 0); D.globalAlpha = a; D.drawImage(C.one, 0, 0); D.restore(); }
 }
 function outlineFill(D, C, it, a, path) {
+  if (it.type === 'region' && isHist(P.basemap)) {
+    // a 1914 / 1910 country is stored as several pieces that touch or overlap (islands, lagoons, old provinces); stroking every
+    // piece drew their inner seams as lines across the country. Only the edge of the whole fill is outlined: the line is laid
+    // just outside it, so whatever falls inside the fill (the seams) is cut away, then the shore inside the country is added.
+    C.ol = layer(C.ol, D.canvas.width, D.canvas.height); const g = C.ol.getContext('2d'); g.setTransform(D.getTransform());
+    g.strokeStyle = hexA('#ffffff', .55); g.lineJoin = 'round';
+    g.save(); g.clip(C.land); g.lineWidth = 4; g.stroke(path); g.restore();
+    g.globalCompositeOperation = 'destination-out'; g.fill(path); g.globalCompositeOperation = 'source-over';
+    g.save(); g.clip(path); g.lineWidth = 2; g.stroke(C.coast || C.land); g.restore();
+    D.save(); D.setTransform(1, 0, 0, 1, 0, 0); D.globalAlpha *= a; D.drawImage(C.ol, 0, 0); D.restore();
+    return;
+  }
   D.save(); D.globalAlpha = a; D.strokeStyle = hexA('#ffffff', .55); D.lineWidth = 2; D.lineJoin = 'round';
   if (it.type === 'area' || isHist(P.basemap)) { D.save(); D.clip(C.land); D.stroke(path); D.restore(); D.clip(path); D.stroke(C.coast || C.land); }
   else D.stroke(path);
